@@ -1,0 +1,197 @@
+/* Sharing: the top bar's Share button and "View only" chip, the shared page, and Settings' share link and app keys.
+   Built from the board's and Settings' own pieces (design/v1 nu.css .codechip, .badge, .pw-state); every colour is a
+   token. */
+
+/* ---------- top bar ---------- */
+.share-button {
+  min-width: 0;
+}
+.view-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: var(--hit-min);
+  padding: 0 16px;
+  border-radius: var(--r-btn);
+  background: var(--surface-3);
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.view-only > svg {
+  flex: none;
+}
+@media (max-width: 600px) {
+  .share-button,
+  .share-button:has(> svg:first-child) {
+    width: var(--hit-min);
+    padding: 0;
+  }
+  .share-button-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* ---------- the shared page ---------- */
+.shared-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.shared-title {
+  font-size: var(--fs-title1);
+  overflow-wrap: anywhere;
+}
+.shared-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-footnote);
+}
+/* Only Close sits on the header here, so the name gets the room Edit had. */
+.shared-card .card-header .card-body {
+  padding-right: 92px;
+}
+.signups {
+  font-size: var(--fs-title3);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* ---------- Settings, "This board" ---------- */
+.board-part {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.part-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+/* Nothing to save: said with aria-disabled, so the button keeps focus after a save. */
+.title-save[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pw-state-title:focus {
+  outline: none;
+}
+.pw-state-title:focus-visible {
+  border-radius: var(--r-xs);
+  box-shadow: var(--focus-ring);
+}
+h3.pw-state-title {
+  margin: 0;
+}
+.key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.key-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+}
+.key-row + .key-row {
+  border-top: 1px solid var(--separator);
+}
+.key-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.key-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.key-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.new-key {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--r-lg);
+  background: var(--accent-soft);
+}
+.new-key-text {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-solid);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: var(--lh-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+/* A choice inside a confirmation ("Make a new share link too"). */
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--hit-min);
+  cursor: pointer;
+}
+.check-row > input {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  cursor: pointer;
+}
+.check-row > input:checked {
+  background: var(--accent-fill);
+  box-shadow: none;
+}
+.check-row > input:checked::before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  background: var(--text-on-accent);
+  clip-path: polygon(14% 47%, 0 61%, 38% 100%, 100% 22%, 86% 8%, 37% 71%);
+}
+.check-row > input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--text-3), var(--focus-ring);
+}
+.check-row > input:checked:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.check-text {
+  display: flex;
+  flex-direction: column;
+}
+@media (max-width: 720px) {
+  .key-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .part-actions .btn {
+    width: 100%;
+  }
+}

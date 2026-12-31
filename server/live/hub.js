@@ -38,7 +38,7 @@ export const LIVE_LIMITS = Object.freeze({ perNetwork: 20, perBoard: 100, total:
 const MAX_BUFFERED = 1024 * 1024;
 const MAX_ORIGINS = 5000;
 
-export function createLiveHub({ db, now = Date.now, heartbeatMs = HEARTBEAT_MS, limits = LIVE_LIMITS, replayMax = REPLAY_MAX }) {
+export function createLiveHub({ db, now = Date.now, heartbeatMs = HEARTBEAT_MS, limits = LIVE_LIMITS, replayMax = REPLAY_MAX, onNotify = () => {} }) {
   const boards = new Map(); // boardId → { id, code, streams: Set }
   const networks = new Map(); // network → open streams
   const origins = new Map(); // eventId → { tab, row }: which tab wrote it, the newest MAX_ORIGINS
@@ -187,6 +187,7 @@ export function createLiveHub({ db, now = Date.now, heartbeatMs = HEARTBEAT_MS, 
 
   /** The board may have changed (a write finished): check its password and send its streams what's new. */
   function notify(boardId) {
+    onNotify(boardId); // the shared page's viewers (share/hub.js), who may be there when nobody here is
     const ch = boards.get(boardId);
     if (!ch || !checkPassword(ch)) return;
     let from = Infinity;

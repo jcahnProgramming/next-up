@@ -6,12 +6,17 @@ someone was editing a board at the time, and it is checked with `PRAGMA integrit
 days are kept; older ones are deleted automatically. A failed backup is logged as `[backup] FAILED` in
 `docker logs next-up`, and the earlier backups stay.
 
-**A backup holds everything in the database**, board password hashes and the key that signs access cookies included.
+**A backup holds everything in the database**, board password hashes, the key that signs access cookies
+and the key share links are made from included.
 Keep the folder private (no public network share) and never copy a backup anywhere public.
 
 **Restoring puts every board back exactly as it was at the time of that backup.** Every change made since (boards,
 cards, sign-ups, history, password changes, deletions) is lost, for every board. Codes created after the backup are
 free again. Browsers keep working: their access cookies are signed with a key that is inside the backup too.
+
+**Share links and app keys go back too.** A link that was replaced or turned off since the backup works again, an app
+key removed since works again, and links and keys made since stop working. If one was replaced or removed because it
+leaked, do that again in the board's Settings straight after restoring.
 
 All commands run on the host, as root, from the deploy folder (where `docker-compose.yml` is), with `BIND_IP`
 and `BACKUP_DIR` set in the shell or in `.env` (compose refuses to start without them). The examples use

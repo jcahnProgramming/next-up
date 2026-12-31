@@ -3,10 +3,20 @@
  * error quotes the request body, and a request body can be a credential being saved. Expected errors
  * (status < 500) carry messages written by this app, which never contain values, and go back to the client.
  * Unexpected ones log only their name and code locations, and the path with any board code replaced by ":code"
- * (a board's code is its key: never logged, right or wrong).
+ * (a board's code is its key: never logged, right or wrong) and any share link's token by ":token". An app key only
+ * ever travels in the Authorization header, which is never logged.
  */
 export const loggablePath = (url) =>
-  String(url ?? '').split('?')[0].replace(/^\/api\/boards\/[^/]+/, '/api/boards/:code').slice(0, 200);
+  String(url ?? '')
+    .split('?')[0]
+    .replace(/^https?:\/\/[^/]*/i, '')
+    // Express matches paths ignoring case, so these do too.
+    .replace(/^\/api\/boards\/[^/]+/i, '/api/boards/:code')
+    .replace(/^\/b\/[^/]+/i, '/b/:code')
+    // Everything after it goes, whatever it looks like: a token pasted with something extra is still a token.
+    .replace(/^\/+api\/+shared\/.*?(\/live)?\/*$/i, '/api/shared/:token$1')
+    .replace(/^\/+s\/.*$/i, '/s/:token')
+    .slice(0, 200);
 
 export function createErrorHandler(processName) {
   // eslint-disable-next-line no-unused-vars

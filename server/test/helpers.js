@@ -55,12 +55,13 @@ export async function startApp(opts = {}) {
     };
   }
 
-  const live = app.locals.live;
+  const { live, viewers } = app.locals;
   // sweep(): the retired-board sweep index.js runs every 10 minutes, on the test's clock (boards/retire.js).
   // Open live streams would keep the server from closing: end them first, as index.js does on shutdown.
-  return { base, db, clock, live, request, sweep: app.locals.sweep, close: () =>
+  return { base, db, clock, live, viewers, request, sweep: app.locals.sweep, close: () =>
       new Promise((r) => {
         live.close();
+        viewers.close();
         server.close(r);
         server.closeAllConnections();
       }), };

@@ -169,6 +169,24 @@ export function HistoryIcon({ size = 18 }) {
 }
 
 // design/v1 History: Restore (an arrow turning back).
+export function ShareIcon({ size = 16 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...S}>
+      <path d="M12 15V3.5M7.5 7.5L12 3l4.5 4.5" />
+      <path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2" />
+    </svg>
+  );
+}
+
+export function KeyIcon({ size = 16 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...S}>
+      <circle cx="8" cy="16" r="4.5" />
+      <path d="M11.2 12.8L20 4M16 8l3 3" />
+    </svg>
+  );
+}
+
 export function RestoreIcon({ size = 16 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" {...S}>

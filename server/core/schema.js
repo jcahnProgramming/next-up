@@ -182,4 +182,57 @@ export const coreMigrations = [
       `);
     },
   },
+  {
+    // Share links (share/) and app keys (keys/). Neither a link's token nor a key is stored: a link's is derived again
+    // when someone with edit access asks for it, and a key is shown once. ON DELETE CASCADE as well as purgeBoard's
+    // own deletes, so a purge by an older build (a rollback) isn't stopped by rows it doesn't know about.
+    id: '007_share_links_app_keys',
+    up(db) {
+      db.exec(`
+        CREATE TABLE share_links (
+          board_id   INTEGER PRIMARY KEY REFERENCES boards (id) ON DELETE CASCADE,
+          -- +1 for every link made; a link that was replaced or turned off never comes back.
+          version    INTEGER NOT NULL CHECK (version >= 1),
+          -- Random, new with every link. SQLite reuses the id of a purged board, so without it a later board could
+          -- be given an old board's id and version, and with them its old link.
+          salt       BLOB NOT NULL CHECK (length(salt) = 16),
+          -- SHA-256 of the token, for looking a link up. NULL: sharing is off.
+          token_hash BLOB UNIQUE CHECK (token_hash IS NULL OR length(token_hash) = 32),
+          -- The shared page's title. NULL: "Shared board".
+          title      TEXT CHECK (title IS NULL OR length(title) BETWEEN 1 AND 120)
+        ) STRICT;
+        CREATE TRIGGER share_links_version_rises BEFORE UPDATE OF token_hash ON share_links
+          WHEN NEW.token_hash IS NOT NULL AND NEW.version <= OLD.version
+          BEGIN SELECT RAISE(ABORT, 'a new share link must raise its version'); END;
+
+        -- AUTOINCREMENT: a removed key's id is never given to another key.
+        CREATE TABLE app_keys (
+          id           INTEGER PRIMARY KEY AUTOINCREMENT,
+          board_id     INTEGER NOT NULL REFERENCES boards (id) ON DELETE CASCADE,
+          name         TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 64),
+          permission   TEXT NOT NULL CHECK (permission IN ('read', 'move')),
+          key_hash     BLOB NOT NULL UNIQUE CHECK (length(key_hash) = 32),
+          created_at   TEXT NOT NULL,
+          last_used_at TEXT
+        ) STRICT;
+        CREATE INDEX app_keys_board_time ON app_keys (board_id, created_at);
+        CREATE TRIGGER app_keys_at_most_five BEFORE INSERT ON app_keys
+          WHEN (SELECT COUNT(*) FROM app_keys WHERE board_id = NEW.board_id) >= 5
+          BEGIN SELECT RAISE(ABORT, 'a board holds at most 5 app keys'); END;
+        CREATE TRIGGER app_keys_never_change BEFORE UPDATE OF board_id, name, permission, key_hash ON app_keys
+          BEGIN SELECT RAISE(ABORT, 'a key never changes board, name or permission; remove it and make another'); END;
+
+        -- The request ids a key's moves carried and what each asked for, so a retry never moves a card twice.
+        CREATE TABLE app_key_moves (
+          key_id     INTEGER NOT NULL REFERENCES app_keys (id) ON DELETE CASCADE,
+          request_id TEXT NOT NULL CHECK (length(request_id) BETWEEN 1 AND 64),
+          card_id    INTEGER NOT NULL,
+          lane       TEXT NOT NULL,
+          position   INTEGER NOT NULL,
+          PRIMARY KEY (key_id, request_id)
+        ) STRICT, WITHOUT ROWID;
+      `);
+      db.prepare('INSERT INTO server_secrets (name, value) VALUES (?, ?)').run('share_link_key', randomBytes(32));
+    },
+  },
 ];

@@ -25,6 +25,9 @@
  * Each time it's caught up (ready), onBoard(board) gets the board as it is now (whether it's being deleted); each
  * change carries it too. A board purged while open (24 hours after it was deleted) ends the stream with gone, or
  * answers a reconnect with "free": either way onGone() is called and it stops.
+ *
+ * A shared page (pages/SharedPage.jsx) uses it too, with `url` in place of a code: its stream (server/share/hub.js)
+ * says only that something changed, through onSignal(), and `ended` (or a 404 link_gone) is its onGone().
  */
 export const STALE_MS = 60_000;
 export const DOWN_AFTER_MS = 20_000;
@@ -33,6 +36,7 @@ const BACKOFF_S = [1, 2, 4, 8, 15, 30];
 
 export function connectLive({
   code,
+  url = null,
   since,
   tab,
   onStatus,
@@ -41,6 +45,7 @@ export function connectLive({
   onLocked,
   onBoard,
   onGone,
+  onSignal,
   fetchImpl = (...a) => fetch(...a),
   now = Date.now,
   setTimer = (fn, ms) => setTimeout(fn, ms),
@@ -83,7 +88,7 @@ export function connectLive({
     heard();
     const q = new URLSearchParams({ since: String(lastId) });
     if (tab) q.set('tab', tab);
-    fetchImpl(`/api/boards/${code}/live?${q}`, { credentials: 'same-origin', cache: 'no-store', signal: mine.signal })
+    fetchImpl(url ?? `/api/boards/${code}/live?${q}`, { credentials: 'same-origin', cache: 'no-store', signal: mine.signal })
       .then(async (res) => {
         if (mine !== ctl) return;
         const type = res.headers.get('content-type') ?? '';
@@ -91,7 +96,7 @@ export function connectLive({
           const data = await res.json().catch(() => null);
           if (mine !== ctl) return;
           if (data?.status === 'locked') return lock(data.reason === 'password_changed');
-          if (data?.status === 'free') return gone();
+          if (data?.status === 'free' || data?.code === 'link_gone') return gone();
           return failed(res.status === 429 ? 'busy' : null, null, res.status === 429 ? Number(data?.retryAfter) || 30 : 0);
         }
         await read(res.body, mine);
@@ -137,12 +142,15 @@ export function connectLive({
       failingSince = null;
       set('live');
       heard();
+      onSignal?.();
     } else if (event === 'reset') {
       lastId = JSON.parse(data).head;
       onReset?.();
     } else if (event === 'locked') {
       lock(JSON.parse(data).reason === 'password_changed');
-    } else if (event === 'gone') {
+    } else if (event === 'changed') {
+      onSignal?.();
+    } else if (event === 'gone' || event === 'ended') {
       gone();
     }
   }

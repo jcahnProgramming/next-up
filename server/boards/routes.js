@@ -1,7 +1,11 @@
 import express from 'express';
 import { createCardsRouter } from '../cards/routes.js';
 import { createHistoryRouter } from '../history/routes.js';
+import { createKeysRouter } from '../keys/routes.js';
 import { liveStream, liveWrites } from '../live/routes.js';
+import { SHARE_REPLACED } from '../share/events.js';
+import { shareLinks } from '../share/links.js';
+import { createShareRouter } from '../share/routes.js';
 import { checkCode, checkNewPassword, normalizeCode } from '../core/codes.js';
 import { appendEvent } from '../core/events.js';
 import { hashPassword, verifyPassword } from '../core/passwords.js';
@@ -23,12 +27,15 @@ export const MAX_BOARDS = 500;
  *   GET  /:code                 the board (with `deletion` { scheduledAt, purgeAt, leftMs } while it's being deleted)
  *   POST /:code/password        change it { current, password, actor? } (password boards only; the current password
  *                               counts against the same wrong-password limit as unlocking). This browser gets a fresh
- *                               grant; every other browser's ends, live streams included
+ *                               grant; every other browser's ends, live streams included. The share link stays as it
+ *                               is unless `newLink: true` asks for a new one, made in the same transaction
  *   POST /:code/deletion        delete it { confirm: the code, actor? }: schedules it, purged 24 h later (retire.js)
  *   DELETE /:code/deletion      restore it { actor? } while it's being deleted
  *   ── while a board is being deleted, every other write answers 409 board_deleting (reading still works) ──
  *   …    /:code/cards/…         its cards (cards/routes.js)
  *   …    /:code/history/…       its change log, and Restore (history/routes.js)
+ *   …    /:code/share           its view-only share link (share/routes.js)
+ *   …    /:code/keys/…          its app keys (keys/routes.js)
  *   GET  /:code/live            its live stream of new changes, Server-Sent Events (live/routes.js, live/hub.js)
  *   ...                       every later board route goes here, after requireAccess, and is protected by
  *                               construction (server/test/boards.test.js checks an unknown sub-route stays locked)
@@ -39,6 +46,7 @@ export function createBoardsRouter({ db, limits, networkOf, live, now = Date.now
   const router = express.Router();
   const grants = createGrants(db);
   const q = queries(db);
+  const links = shareLinks(db);
   const openBody = (row) => ({ status: 'open', board: boardBody(row, now()) });
 
   // A board past its 24 hours of deleting is gone, even before the sweep gets to it: purge it now and say so to its
@@ -215,6 +223,10 @@ export function createBoardsRouter({ db, limits, networkOf, live, now = Date.now
       if (fresh.deleted_at) return 'deleting';
       q.setPassword(row.id, hash, row.password_version + 1);
       appendEvent(db(), { boardId: row.id, type: BOARD_PASSWORD_CHANGED, actor: body.actor });
+      if (body.newLink === true && links.isOn(row.id)) {
+        links.issue(row.id);
+        appendEvent(db(), { boardId: row.id, type: SHARE_REPLACED, actor: body.actor });
+      }
       return q.byId(row.id);
     }).immediate();
     if (outcome === 'changed') return res.status(403).json({ status: 'locked', code: row.code, reason: 'password_changed' });
@@ -249,6 +261,8 @@ export function createBoardsRouter({ db, limits, networkOf, live, now = Date.now
 
   board.use('/cards', createCardsRouter({ db }));
   board.use('/history', createHistoryRouter({ db }));
+  board.use('/share', createShareRouter({ db }));
+  board.use('/keys', createKeysRouter({ db, now }));
   board.get('/live', liveStream({ hub: live, networkOf }));
 
   return router;
