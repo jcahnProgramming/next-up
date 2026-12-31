@@ -77,7 +77,7 @@ export function createLiveHub({ db, now = Date.now, heartbeatMs = HEARTBEAT_MS, 
     req.socket.setNoDelay(true);
     req.socket.setKeepAlive(true, heartbeatMs);
 
-    const s = { res, network, tab, boardId: board.id, code: board.code, version: board.password_version, lastId: 0, open: true };
+    const s = { res, network, tab, boardId: board.id, code: board.code, version: board.password_version, salt: board.access_salt, lastId: 0, open: true };
     let ch = boards.get(board.id);
     if (!ch) boards.set(board.id, (ch = { id: board.id, code: board.code, streams: new Set() }));
     ch.streams.add(s);
@@ -198,14 +198,15 @@ export function createLiveHub({ db, now = Date.now, heartbeatMs = HEARTBEAT_MS, 
 
   // A stream carries the password version its access was granted at. A change ends it with "password_changed",
   // so the page shows that lock screen; a board gone altogether (purged) ends it with "gone", so the page shows the
-  // code as free. True when the streams go on.
+  // code as free. Another board may have the purged one's id by now: the salt tells them apart. True when they go on.
   function checkPassword(ch) {
-    const row = db().prepare('SELECT password_version FROM boards WHERE id = ? LIMIT 1').get(ch.id);
+    const row = db().prepare('SELECT password_version, access_salt FROM boards WHERE id = ? LIMIT 1').get(ch.id);
     let ok = true;
     for (const s of [...ch.streams]) {
-      if (row && row.password_version === s.version) continue;
+      const same = Boolean(row?.access_salt.equals(s.salt));
+      if (same && row.password_version === s.version) continue;
       ok = false;
-      if (row) write(s, frame('locked', { status: 'locked', code: s.code, reason: 'password_changed' }));
+      if (same) write(s, frame('locked', { status: 'locked', code: s.code, reason: 'password_changed' }));
       else write(s, frame('gone', { status: 'free', code: s.code }));
       drop(s);
     }

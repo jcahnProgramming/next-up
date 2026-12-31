@@ -216,10 +216,12 @@ export function createBoardsRouter({ db, limits, networkOf, live, now = Date.now
     }
     limits.passwords.refund(slot);
     const hash = await hashPassword(body.password);
-    // Re-read inside the write: a change or a deletion that landed while this was hashing wins.
+    // Re-read inside the write: a change or a deletion that landed while this was hashing wins. The salt says it's still
+    // the same board: one erased meanwhile may have left its id to a new one.
     const outcome = db().transaction(() => {
       const fresh = q.byId(row.id);
-      if (!fresh || fresh.password_version !== row.password_version) return 'changed';
+      if (!fresh?.access_salt.equals(row.access_salt)) return 'gone';
+      if (fresh.password_version !== row.password_version) return 'changed';
       if (fresh.deleted_at) return 'deleting';
       q.setPassword(row.id, hash, row.password_version + 1);
       appendEvent(db(), { boardId: row.id, type: BOARD_PASSWORD_CHANGED, actor: body.actor });
@@ -229,6 +231,7 @@ export function createBoardsRouter({ db, limits, networkOf, live, now = Date.now
       }
       return q.byId(row.id);
     }).immediate();
+    if (outcome === 'gone') return res.status(403).json({ status: 'locked', code: row.code });
     if (outcome === 'changed') return res.status(403).json({ status: 'locked', code: row.code, reason: 'password_changed' });
     if (outcome === 'deleting') return res.status(409).json({ error: 'This board is being deleted. Restore it to make changes.', code: 'board_deleting' });
     // This browser keeps access at the new version. Every other grant is now stale, and once this answer has gone,
@@ -294,7 +297,7 @@ function queries(db) {
     if (!cache.has(sql)) cache.set(sql, db().prepare(sql));
     return cache.get(sql);
   };
-  const COLS = 'id, code, password_hash, password_version, created_at, deleted_at';
+  const COLS = 'id, code, password_hash, password_version, created_at, deleted_at, access_salt';
   return {
     byCode: (code) => st(`SELECT ${COLS} FROM boards WHERE code = ? LIMIT 1`).get(code) ?? null,
     byId: (id) => st(`SELECT ${COLS} FROM boards WHERE id = ? LIMIT 1`).get(id) ?? null,

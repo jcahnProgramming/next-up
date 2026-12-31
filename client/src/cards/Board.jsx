@@ -200,6 +200,7 @@ export function Board({ board, onLocked, onGone, history, onHistory, onLive }) {
 
   const live = useLive({
     code,
+    made: board.createdAt,
     head,
     onChange,
     onReset: () => {

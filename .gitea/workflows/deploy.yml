@@ -4,9 +4,13 @@
 # Host-specific values are Gitea Actions variables (repo Settings → Actions → Variables), never written here:
 #   DEPLOY_DIR          absolute path of the host checkout that docker compose runs in
 #   BACKUP_DIR          absolute host path for the nightly backups (mounted at /backups by docker-compose.yml)
-#   INTERNAL_GIT_URL    Gitea's base URL as job containers can reach it (no trailing slash)
 #   BIND_IP             host address the ports are published on (docker-compose.yml) and probed at
-# Preflight fails if any of them is unset, before anything is stopped.
+# Preflight fails if any of them is unset, before anything is stopped. Optional:
+#   GITEA_CONTAINER     the name of Gitea's container, only needed when the host runs more than one
+#
+# How it reaches Gitea: never by a container's IP, which Docker hands out again on every restart. The git helper joins
+# Gitea's own network namespace (--network container:<gitea>) and fetches from its loopback, which never changes.
+# Preflight finds the container by its image and checks that Gitea answers.
 #
 # How it reaches the host: the job container can see the host's Docker daemon (the
 # runner passes its mounted /var/run/docker.sock into job containers), but NOT
@@ -36,8 +40,10 @@ env:
   # Nightly database backups (docker-compose.yml mounts it at /backups in the web container). Also passed to
   # docker compose, which refuses to start without it.
   BACKUP_DIR: ${{ vars.BACKUP_DIR }}
-  # Gitea's address as job containers reach it: its usual hostname may not resolve from inside a container.
-  INTERNAL_GIT_URL: ${{ vars.INTERNAL_GIT_URL }}
+  # Optional: see "How it reaches Gitea" above.
+  GITEA_CONTAINER: ${{ vars.GITEA_CONTAINER }}
+  # Inside Gitea's own network namespace.
+  GITEA_URL: http://127.0.0.1:3000
   # The ports are published on this address only (docker-compose.yml), so that is where they are probed:
   # 127.0.0.1 would never answer. Also passed to docker compose, which refuses to start without it.
   BIND_IP: ${{ vars.BIND_IP }}
@@ -66,7 +72,6 @@ jobs:
           unset_vars=""
           [ -n "$DEPLOY_DIR" ] || unset_vars="$unset_vars DEPLOY_DIR"
           [ -n "$BACKUP_DIR" ] || unset_vars="$unset_vars BACKUP_DIR"
-          [ -n "$INTERNAL_GIT_URL" ] || unset_vars="$unset_vars INTERNAL_GIT_URL"
           [ -n "$BIND_IP" ] || unset_vars="$unset_vars BIND_IP"
           if [ -n "$unset_vars" ]; then
             echo "::error::Missing Gitea Actions variables:$unset_vars. Add them in repo Settings → Actions → Variables."
@@ -104,6 +109,31 @@ jobs:
             || { echo "::error::$BACKUP_DIR not found on host. Create it, owned by PUID:PGID, before deploying."; exit 1; }
           echo "Backup folder OK: $BACKUP_DIR"
 
+          # Which running container is Gitea: gitea/gitea from any registry, any tag; not act_runner. The image as the
+          # container was started with, which `docker ps` stops showing once its tag has moved to a newer image.
+          gitea="${GITEA_CONTAINER:-}"
+          if [ -n "$gitea" ]; then
+            if [ "$(docker inspect -f '{{.State.Running}}' "$gitea" 2>/dev/null)" != true ]; then
+              echo "::error::GITEA_CONTAINER is set to \"$gitea\", but no container with that name is running. Correct the variable, or remove it to have Gitea found by its image."
+              exit 1
+            fi
+          else
+            found=$(docker ps -q | xargs -r docker inspect -f '{{.Name}} {{.Config.Image}}' \
+              | awk '$2 ~ /\/gitea(:[^\/@]*)?(@.*)?$/ { sub(/^\//, "", $1); print $1 }')
+            case "$(printf '%s\n' "$found" | grep -c . || true)" in
+              1) gitea=$found ;;
+              0) echo "::error::No running Gitea container found (looked for the image gitea/gitea). Start it, or set the variable GITEA_CONTAINER to its name."; exit 1 ;;
+              *) echo "::error::More than one Gitea container is running: $(echo $found). Set the variable GITEA_CONTAINER to the right one."; exit 1 ;;
+            esac
+          fi
+          if ! docker run --rm --network "container:$gitea" -e GITEA_URL --entrypoint sh "$GIT_IMAGE" \
+            -c 'wget -q -T 10 -O /dev/null "$GITEA_URL/api/healthz" || wget -q -T 10 -O /dev/null "$GITEA_URL/"'; then
+            echo "::error::Gitea (container $gitea) doesn't answer on port 3000 inside its own container. Nothing was changed."
+            exit 1
+          fi
+          echo "$gitea" > /tmp/gitea.name
+          echo "Gitea OK: container $gitea"
+
       - name: Record .env fingerprint
         run: |
           set -eu
@@ -119,13 +149,13 @@ jobs:
           PUSHED_SHA: ${{ gitea.sha }}
         run: |
           set -eu
-          # Fetch from Gitea's internal address explicitly, because the clone's own
-          # `origin` URL may use the tailnet hostname that containers can't resolve.
+          # Fetch from Gitea's own loopback, from inside its network namespace (found in preflight): the clone's own
+          # `origin` URL may use a hostname that containers can't resolve.
           # The token travels in an env var and an http header, never in argv or .git/config.
-          docker run --rm \
+          docker run --rm --network "container:$(cat /tmp/gitea.name)" \
             --mount "type=bind,source=$DEPLOY_DIR,target=$DEPLOY_DIR" \
             -w "$DEPLOY_DIR" \
-            -e GIT_TOKEN -e REPO_PATH -e PUSHED_SHA -e INTERNAL_GIT_URL \
+            -e GIT_TOKEN -e REPO_PATH -e PUSHED_SHA -e GITEA_URL \
             --entrypoint sh "$GIT_IMAGE" -c '
               set -eu
               git config --global --add safe.directory "$PWD"
@@ -143,7 +173,7 @@ jobs:
               fi
 
               before=$(git rev-parse HEAD)
-              git -c http.extraHeader="$auth" fetch --no-tags "$INTERNAL_GIT_URL/$REPO_PATH.git" main
+              git -c http.extraHeader="$auth" fetch --no-tags "$GITEA_URL/$REPO_PATH.git" main
               git merge --ff-only FETCH_HEAD
               # Keep origin/main in step so `git status` on the host stays accurate.
               if git remote get-url origin >/dev/null 2>&1; then

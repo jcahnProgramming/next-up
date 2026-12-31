@@ -12,7 +12,8 @@ Keep the folder private (no public network share) and never copy a backup anywhe
 
 **Restoring puts every board back exactly as it was at the time of that backup.** Every change made since (boards,
 cards, sign-ups, history, password changes, deletions) is lost, for every board. Codes created after the backup are
-free again. Browsers keep working: their access cookies are signed with a key that is inside the backup too.
+free again. Browsers keep working: their access cookies are signed with a key that is inside the backup too. (A backup from before 1.1.1 is the exception: password boards ask for
+their password once more.)
 
 **Share links and app keys go back too.** A link that was replaced or turned off since the backup works again, an app
 key removed since works again, and links and keys made since stop working. If one was replaced or removed because it

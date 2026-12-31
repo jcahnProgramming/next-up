@@ -7,9 +7,12 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  * that board and page script can't read it. Its value is `<boardId>.<passwordVersion>.<mac>`, signed with a key kept
  * in the database (server_secrets.access_grant_key). It holds nothing secret: no password, no hash.
  *
- *   valid   signed for this board (by id, so a later board on the same code inherits nothing) at its current version
+ * The signature also covers the board's access_salt (random, given once, never reused), which the cookie doesn't hold.
+ * The id alone isn't enough: SQLite gives a purged board's id to a later board, which must inherit nothing.
+ *
+ *   valid   signed for this very board, at its current password version
  *   stale   genuinely ours, for this board, but an older password version: "the board's password changed"
- *   none    absent, tampered with, or for another board
+ *   none    absent, tampered with, for another board (one erased since included), or from before 1.1.1
  *
  * Open boards get one too (version 0). It grants nothing they don't already allow; it is how a board you've opened
  * before still opens by its link while your network is rate-limited for unknown codes.
@@ -24,8 +27,10 @@ export function createGrants(db) { // db: () => the connection, opened on first 
     if (!key) throw new Error('access grant key missing');
     return key;
   };
-  const mac = (boardId, version) =>
-    createHmac('sha256', getKey()).update(`grant|${boardId}|${version}`).digest('base64url');
+  const mac = (board, version) => {
+    if (!Buffer.isBuffer(board.access_salt)) throw new Error('board has no access salt');
+    return createHmac('sha256', getKey()).update(`grant|${board.id}|${version}|${board.access_salt.toString('hex')}`).digest('base64url');
+  };
 
   return {
     /** 'valid' | 'stale' | 'none' for this board row. */
@@ -35,13 +40,13 @@ export function createGrants(db) { // db: () => the connection, opened on first 
       const m = /^(\d{1,15})\.(\d{1,9})\.([A-Za-z0-9_-]{43})$/.exec(value);
       if (!m || Number(m[1]) !== board.id) return 'none';
       const version = Number(m[2]);
-      const expected = Buffer.from(mac(board.id, version));
+      const expected = Buffer.from(mac(board, version));
       const given = Buffer.from(m[3]);
       if (expected.length !== given.length || !timingSafeEqual(expected, given)) return 'none';
       return version === board.password_version ? 'valid' : 'stale';
     },
     set(req, res, board) {
-      const value = `${board.id}.${board.password_version}.${mac(board.id, board.password_version)}`;
+      const value = `${board.id}.${board.password_version}.${mac(board, board.password_version)}`;
       res.append('Set-Cookie', cookie(req, board.code, value, MAX_AGE_S));
     },
     clear(req, res, code) {
