@@ -9,12 +9,19 @@ import { appendContext } from '../core/events.js';
  *           Missing: from now. Also read from Last-Event-ID, as EventSource sends it.
  *   tab     this browser tab's random id (also sent as X-NU-Tab on its changes), so its own changes are marked `own`
  *
+ *   made    the board's createdAt, as this page loaded it. If the board here now is another one (that one was erased and
+ *           its code taken again), nothing is opened: 404 { status: 'replaced', code }, and the page looks the code up
+ *           again. Event ids are reused after a purge, so `since` alone can't tell.
+ *
  * Too many streams from this network, to this board, or in all: 429 { code: 'too_many_streams', retryAfter }.
  */
 export function liveStream({ hub, networkOf }) {
   return (req, res) => {
     const since = sinceOf(req.query.since ?? req.headers['last-event-id']);
     if (since === false) return res.status(400).json({ error: 'Reload the board and try again.', field: 'since' });
+    if (req.query.made !== undefined && req.query.made !== req.board.created_at) {
+      return res.status(404).json({ status: 'replaced', code: req.board.code });
+    }
     const network = networkOf(req);
     const opened = hub.open({ req, res, board: req.board, network, tab: tabOf(req.query.tab), since });
     if (!opened) {

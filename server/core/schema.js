@@ -235,4 +235,23 @@ export const coreMigrations = [
       db.prepare('INSERT INTO server_secrets (name, value) VALUES (?, ?)').run('share_link_key', randomBytes(32));
     },
   },
+  {
+    // What an access grant is tied to (boards/grants.js): a random value each board gets once and keeps. SQLite reuses
+    // the id of a purged board, so a grant tied to the id alone could open a later board on the same code. Filled in
+    // by a trigger, so a board made by an older build (a rollback) has one too. Every grant given before this stops
+    // working: password boards ask for their password once more.
+    id: '008_board_access_salt',
+    up(db) {
+      db.exec(`
+        ALTER TABLE boards ADD COLUMN access_salt BLOB CHECK (access_salt IS NULL OR length(access_salt) = 16);
+        UPDATE boards SET access_salt = randomblob(16);
+        CREATE UNIQUE INDEX boards_access_salt ON boards (access_salt);
+        CREATE TRIGGER boards_access_salt_given AFTER INSERT ON boards WHEN NEW.access_salt IS NULL
+          BEGIN UPDATE boards SET access_salt = randomblob(16) WHERE id = NEW.id; END;
+        CREATE TRIGGER boards_access_salt_kept BEFORE UPDATE OF access_salt ON boards
+          WHEN OLD.access_salt IS NOT NULL AND NEW.access_salt IS NOT OLD.access_salt
+          BEGIN SELECT RAISE(ABORT, 'a board keeps its access salt for life'); END;
+      `);
+    },
+  },
 ];

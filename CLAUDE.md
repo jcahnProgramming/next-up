@@ -86,8 +86,14 @@ Never build a stub that pretends part of this works. Until a piece ships, its pa
   changed, never the password or its hash, and those entries are never restorable.
 - **Access is an httpOnly cookie per board** (`nu_access`, `Path=/api/boards/<code>`, SameSite=Strict, Secure over
   HTTPS; `server/boards/grants.js`), HMAC-signed with `server_secrets.access_grant_key` and carrying the board id and
-  password version. A version older than the board's is "the board's password changed". Page script never sees it;
+  password version. The signature also covers the board's `access_salt` (migration 008: 16 random bytes, given once by
+  a trigger, never changed or returned), so a grant belongs to that one board for good. A version older than the board's is "the board's password changed". Page script never sees it;
   the lock button asks the server to clear it.
+- **A board's id is not its identity.** SQLite gives a purged board's id, and its cards' and events' ids, to later rows.
+  Anything that outlives a request or an `await` (a cookie, a stream, a password being hashed) must also match
+  `access_salt`; share links have their own salt and app keys never reuse an id. A page reconnecting its live stream
+  sends the board's `createdAt` (`made`) and gets 404 `{ status: 'replaced' }` if a new board has the code
+  (`server/test/board-identity.test.js`).
 - **Every browser route to a board lives under `/api/boards/:code`** and, except `lock` and `unlock`, is registered after
   `requireAccess` in `server/boards/routes.js`, so it is protected by construction (the live stream included). A password board without access
   answers only `{ status: 'locked', code }` (plus `reason: 'password_changed'`), to every method and every path.
@@ -323,8 +329,14 @@ probe both ports on `BIND_IP` until healthy (~90 s), fail on any restart in the 
 the deploy), and fail unless both report the version in the pulled `CHANGELOG.json`. It fingerprints `.env` before
 and after and fails if it changed. Its preflight also refuses to deploy unless `BACKUP_DIR` exists on the host
 (compose mounts it with `create_host_path: false`; without the check, `up` would fail after stopping the site).
-Host-specific values are Gitea Actions variables (`DEPLOY_DIR`, `BACKUP_DIR`, `INTERNAL_GIT_URL`, `BIND_IP`);
+Host-specific values are Gitea Actions variables (`DEPLOY_DIR`, `BACKUP_DIR`, `BIND_IP`);
 preflight fails if any is unset. Never hardcode them back into the workflow or compose file.
+
+**Gitea is never reached by a container IP** (Docker hands those out again on restart, which broke the 1.1.0 deploy).
+Preflight finds the running container whose image is `gitea/gitea` (or the optional variable `GITEA_CONTAINER`, for a
+host with more than one) and checks that it answers; none, several or no answer fails there, before anything is
+stopped. The git helper joins its network namespace and fetches from `http://127.0.0.1:3000`
+(`server/test/deploy-guard.test.js`).
 
 ## Credentials
 

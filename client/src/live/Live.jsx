@@ -8,14 +8,14 @@ import './live.css';
  * Live sync on the page: the stream's hook, the context the board's sheets read it from, the sync pill (design/v1
  * Components "Live sync", Topbar-Options) and the banners (Components "Banners", Board-States, Board-Phone-States).
  *
- *   useLive({ code, head, onChange, onReset, onLocked, onBoard, onGone }) → { status, why, since, retry }
+ *   useLive({ code, made, head, onChange, onReset, onLocked, onBoard, onGone }) → { status, why, since, retry }
  *     head: the event id the board was loaded at (null until it has loaded: nothing connects before that)
  *   <LiveContext.Provider value={{ ...live, deleting, subscribe }}>   subscribe(fn) → unsubscribe: every change
  *     applied, in order; deleting: the board is being deleted (boards/Deletion.jsx), which pauses editing too
  *   usePaused()  true unless live and not being deleted: editing pauses everywhere until the stream is caught up and
  *     hearing from Next Up, and while the board is being deleted
  */
-export function useLive({ code, head, onChange, onReset, onLocked, onBoard, onGone }) {
+export function useLive({ code, made, head, onChange, onReset, onLocked, onBoard, onGone }) {
   const [state, setState] = useState({ status: 'connecting', why: null, since: null });
   const conn = useRef(null);
   const latest = useRef({ onChange, onReset, onLocked, onBoard, onGone });
@@ -27,6 +27,7 @@ export function useLive({ code, head, onChange, onReset, onLocked, onBoard, onGo
     const c = connectLive({
       code,
       since: head,
+      made,
       tab: TAB_ID,
       onStatus: setState,
       onChange: (data, id) => latest.current.onChange(data, id),
@@ -56,7 +57,7 @@ export function useLive({ code, head, onChange, onReset, onLocked, onBoard, onGo
     };
     // head is only where it starts; later loads don't restart it (the stream is ahead of them, or level).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, started]);
+  }, [code, made, started]);
 
   return { ...state, retry: () => conn.current?.retry() };
 }

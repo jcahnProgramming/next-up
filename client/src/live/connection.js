@@ -24,7 +24,8 @@
  * reset (too far behind to replay) calls onReset() to reload the board, and the stream carries on from the head.
  * Each time it's caught up (ready), onBoard(board) gets the board as it is now (whether it's being deleted); each
  * change carries it too. A board purged while open (24 hours after it was deleted) ends the stream with gone, or
- * answers a reconnect with "free": either way onGone() is called and it stops.
+ * answers a reconnect with "free" (or "replaced", when a new board has taken its code: `made`, the createdAt of the board
+ * on the page, is how the server tells): either way onGone() is called and it stops.
  *
  * A shared page (pages/SharedPage.jsx) uses it too, with `url` in place of a code: its stream (server/share/hub.js)
  * says only that something changed, through onSignal(), and `ended` (or a 404 link_gone) is its onGone().
@@ -38,6 +39,7 @@ export function connectLive({
   code,
   url = null,
   since,
+  made = null,
   tab,
   onStatus,
   onChange,
@@ -88,6 +90,7 @@ export function connectLive({
     heard();
     const q = new URLSearchParams({ since: String(lastId) });
     if (tab) q.set('tab', tab);
+    if (made) q.set('made', made);
     fetchImpl(url ?? `/api/boards/${code}/live?${q}`, { credentials: 'same-origin', cache: 'no-store', signal: mine.signal })
       .then(async (res) => {
         if (mine !== ctl) return;
@@ -96,7 +99,7 @@ export function connectLive({
           const data = await res.json().catch(() => null);
           if (mine !== ctl) return;
           if (data?.status === 'locked') return lock(data.reason === 'password_changed');
-          if (data?.status === 'free' || data?.code === 'link_gone') return gone();
+          if (data?.status === 'free' || data?.status === 'replaced' || data?.code === 'link_gone') return gone();
           return failed(res.status === 429 ? 'busy' : null, null, res.status === 429 ? Number(data?.retryAfter) || 30 : 0);
         }
         await read(res.body, mine);

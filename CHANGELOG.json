@@ -1,6 +1,21 @@
 {
   "releases": [
     {
+      "version": "1.1.1",
+      "date": "2026-12-31",
+      "title": "Password boards ask for their password once more",
+      "sections": {
+        "Improved": [
+          "If you’ve unlocked a password board before, it will ask for its password once more after this update, and then remember it as usual. Boards without a password open as they did, and share links and app keys keep working."
+        ],
+        "Fixed": [
+          "If a password board was deleted and erased and someone then made a new password board with the same code, a browser that had unlocked the old one could open the new one without its password. Unlocking now belongs to that one board and never carries over to a later one.",
+          "A page left open on an erased board now notices when a new board has taken its code and opens that one afresh, instead of mixing the two.",
+          "Updating the live site no longer fails after its server restarts."
+        ]
+      }
+    },
+    {
       "version": "1.1.0",
       "date": "2026-12-31",
       "title": "Share a board to look at, and let other apps in",

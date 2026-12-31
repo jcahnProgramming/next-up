@@ -120,6 +120,17 @@ function harness({ online = true } = {}) {
 const flush = () => new Promise((r) => setTimeout(r, 5));
 
 describe('live connection (client/src/live/connection.js)', () => {
+  test('says which board the page has; told a new one took its code, it stops and says gone', async () => {
+    const { env, live } = harness();
+    live(10, { made: '2026-10-15T12:00:00.000Z' });
+    assert.match(env.last().url, /&made=2026-10-15T12%3A00%3A00\.000Z$/);
+    env.last().json(404, { status: 'replaced', code: 'pnc' });
+    await flush();
+    assert.equal(env.gone, 1);
+    await env.advance(60_000);
+    assert.equal(env.conns.length, 1);
+  });
+
   test('connecting, then live only once the server says it has caught up; changes in order, each once', async () => {
     const { env, live } = harness();
     live(10);
