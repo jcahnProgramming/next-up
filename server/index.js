@@ -45,6 +45,7 @@ function shutdown() {
   stopBackups();
   // Open live streams would hold the server open: end them, and browsers reconnect to the next process.
   app.locals.live.close();
+  app.locals.viewers.close();
   httpServer.close(() => {
     closeDb();
     process.exit(0);

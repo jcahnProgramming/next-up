@@ -8,6 +8,7 @@ import { checkCode } from '../boards/codes.js';
 import { CreateBoard } from '../boards/CreateBoard.jsx';
 import { LockScreen } from '../boards/LockScreen.jsx';
 import { BoardLimit, TooManyLookups } from '../boards/states.jsx';
+import { ShareBoard } from '../share/ShareBoard.jsx';
 import '../boards/boards.css';
 
 // /b/:code. Looks the code up and shows exactly one of:
@@ -69,6 +70,7 @@ function BoardView({ code, state, setState, retry }) {
   const onLocked = useCallback(
     async (changed) => {
       setHistory(null);
+      setSharing(false);
       if (changed) {
         const again = await lookupBoard(code);
         if (again.kind === 'open') return setState({ kind: 'open', board: again.board, opened: Date.now() });
@@ -77,6 +79,9 @@ function BoardView({ code, state, setState, retry }) {
     },
     [code, setState],
   );
+  // The top bar's Share (share/ShareBoard.jsx): copies the view-only link, explaining it first if there isn't one yet.
+  const [sharing, setSharing] = useState(false);
+  const share = useCallback(() => setSharing(true), []);
   const openHistory = useCallback(() => setHistory({ cardId: null }), []);
 
   const open = state.kind === 'open';
@@ -85,6 +90,7 @@ function BoardView({ code, state, setState, retry }) {
     plain: !open,
     onLock: open && state.board.hasPassword ? relock : undefined,
     onHistory: open ? openHistory : undefined,
+    onShare: open ? share : undefined,
     // false: the board couldn't load, so no pill at all (cards/Board.jsx)
     live: open && live !== false ? (live ?? { status: 'connecting', since: null }) : undefined,
   });
@@ -103,6 +109,16 @@ function BoardView({ code, state, setState, retry }) {
       );
     case 'open':
       return (
+        <>
+        {sharing && (
+          <ShareBoard
+            code={code}
+            hasPassword={state.board.hasPassword}
+            onClose={() => setSharing(false)}
+            onLocked={onLocked}
+            onGone={retry}
+          />
+        )}
         <Board
           // A fresh grant (see onLocked) opens the board afresh, with a new live stream.
           key={state.opened ?? 0}
@@ -114,6 +130,7 @@ function BoardView({ code, state, setState, retry }) {
           onHistory={setHistory}
           onLive={setLive}
         />
+        </>
       );
     case 'locked':
       return (

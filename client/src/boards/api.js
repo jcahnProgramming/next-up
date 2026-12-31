@@ -54,7 +54,8 @@ async function call(path, opts) {
   return r.failed ? { kind: 'error', offline: r.offline, timedOut: Boolean(r.timedOut) } : read(r.status, r.data);
 }
 
-function read(status, data) {
+/** One of the results above from an answer. share/api.js reads its own answers first, then the rest with this. */
+export function read(status, data) {
   if (status === 204) return { kind: 'done' };
   if (data?.status === 'open') return { kind: 'open', board: data.board };
   if (data?.status === 'locked') return { kind: 'locked', changed: data.reason === 'password_changed' };
@@ -81,9 +82,10 @@ export const unlockBoard = (code, password) => call(`/api/boards/${code}/unlock`
 
 export const lockBoard = (code) => call(`/api/boards/${code}/lock`, { method: 'POST' });
 
-/** Settings: the current password (checked against the shared wrong-password limit) and the new one. → open | wrong | … */
-export const changePassword = (code, current, password) =>
-  call(`/api/boards/${code}/password`, { method: 'POST', body: { current, password, actor: readDisplayName() ?? undefined } });
+/** Settings: the current password (checked against the shared wrong-password limit) and the new one; newLink: replace the
+ * share link with it. → open | wrong | … */
+export const changePassword = (code, current, password, newLink = false) =>
+  call(`/api/boards/${code}/password`, { method: 'POST', body: { current, password, newLink, actor: readDisplayName() ?? undefined } });
 
 /** Deletes the board in 24 hours (confirm: the code, as typed). → open, with board.deletion */
 export const deleteBoard = (code, confirm) =>

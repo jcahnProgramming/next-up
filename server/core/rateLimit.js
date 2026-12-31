@@ -75,5 +75,11 @@ export function createLimits({ now = Date.now } = {}) {
     passwords: createLimiter({ limit: 10, windowMs: FIFTEEN_MINUTES, now }),
     // Codes that don't exist (and creation attempts): 30 per network per 15 minutes.
     lookups: createLimiter({ limit: 30, windowMs: FIFTEEN_MINUTES, now }),
+    // Share links that don't work (share/public.js): 30 per network per 15 minutes.
+    badLinks: createLimiter({ limit: 30, windowMs: FIFTEEN_MINUTES, now }),
+    // App keys that don't work (keys/api.js): 30 per network per 15 minutes.
+    badKeys: createLimiter({ limit: 30, windowMs: FIFTEEN_MINUTES, now }),
+    // Requests with one working app key: 60 a minute, counted by the key's id, wherever they come from.
+    keyRequests: createLimiter({ limit: 60, windowMs: 60 * 1000, now }),
   };
 }

@@ -9,7 +9,10 @@ import { createErrorHandler } from './core/errors.js';
 import { securityHeaders } from './core/headers.js';
 import { createNetworkResolver } from './core/network.js';
 import { createLimits } from './core/rateLimit.js';
+import { createAppRouter } from './keys/api.js';
 import { createLiveHub } from './live/hub.js';
+import { createViewerHub } from './share/hub.js';
+import { createSharedRouter, notIndexed } from './share/public.js';
 import { APP_VERSION } from './core/version.js';
 
 /**
@@ -35,8 +38,12 @@ export function createApp({ db = getDb, now = Date.now, maxBoards, trustedProxie
   const limits = createLimits({ now });
   const networkOf = createNetworkResolver({ trustedProxies, onHeader });
   // Live sync: the board streams, in this process (no broker; one web container writes every change).
-  const live = createLiveHub({ db, now, ...liveOpts });
+  // The shared pages' viewers have a hub of their own, told of every write the boards' hub is, which sends them only
+  // "something changed" (share/hub.js).
+  const viewers = createViewerHub({ db, ...liveOpts });
+  const live = createLiveHub({ db, now, ...liveOpts, onNotify: viewers.notify });
   app.locals.live = live;
+  app.locals.viewers = viewers;
   // Purges boards past their 24 hours of deleting (boards/retire.js), and ends their live streams. index.js runs it
   // every SWEEP_MS; tests call it with their clock moved on. Returns the purged board ids.
   app.locals.sweep = () => {
@@ -54,13 +61,24 @@ export function createApp({ db = getDb, now = Date.now, maxBoards, trustedProxie
     next();
   });
   app.use('/api/boards', createBoardsRouter({ db, limits, networkOf, live, now, maxBoards }));
+  // Outside /api/boards on purpose: neither takes a board code or a browser's access, and neither can reach a route
+  // that does. /api/shared is a share link's view-only answer; /api/app is for app keys.
+  app.use('/api/shared', createSharedRouter({ db, limits, networkOf, viewers }));
+  app.use('/api/app', createAppRouter({ db, limits, networkOf, live, now }));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+  // A shared page (/s/<token>): never indexed or kept. Its HTML is the same for every link, working or not, and says
+  // only "Next Up", so a link preview shows nothing about the board.
+  app.use('/s', notIndexed);
 
   // Serve the built client (production / Docker). In dev, Vite serves it instead.
   if (existsSync(config.clientDist)) {
     // Vite names everything in assets/ by its content hash: a changed file gets a new name, so these never go stale.
     // index.html and theme-boot.js keep the default (revalidated every load), so a deploy shows at once.
     app.use('/assets', express.static(join(config.clientDist, 'assets'), { immutable: true, maxAge: '365d', fallthrough: false }));
+    app.use('/s', (req, res, next) =>
+      req.method === 'GET' || req.method === 'HEAD' ? res.sendFile(join(config.clientDist, 'index.html')) : next(),
+    );
     app.use(express.static(config.clientDist));
     app.get('/{*splat}', (req, res) => res.sendFile(join(config.clientDist, 'index.html')));
   }

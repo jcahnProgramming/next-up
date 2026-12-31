@@ -5,7 +5,7 @@ import { NamePromptProvider } from '../prefs/NamePrompt.jsx';
 import { APP_VERSION } from '../release.js';
 import { ArrowRight, CoffeeIcon, HistoryIcon, SettingsIcon } from './icons.jsx';
 import { createScrollMemory, focusMainHeading, restoreScroll, scrollDecision } from './scrollMemory.js';
-import { CodeChip, TopbarProvider, useTopbar } from './topbar.jsx';
+import { CodeChip, ShareButton, TopbarProvider, ViewOnlyChip, useTopbar } from './topbar.jsx';
 import './chrome.css';
 
 // From home-dashboard: no navigation menu, sidebar or tab bar. A sticky glass top bar with the app name and its
@@ -27,7 +27,7 @@ function Shell() {
   const { board } = useTopbar();
   // Settings opened from an open board shows its "This board" section (pages/settings/BoardSettings.jsx); from
   // anywhere else (the landing page, a lock screen) it doesn't. On Settings itself the button keeps what it had.
-  const settingsState = board && !board.plain ? { board: board.code } : pathname === '/settings' ? location.state : null;
+  const settingsState = board && !board.plain && !board.shared ? { board: board.code } : pathname === '/settings' ? location.state : null;
   return (
     <>
       <ScrollManager />
@@ -41,7 +41,8 @@ function Shell() {
           {board && (
             <>
               <span className="topbar-sep" aria-hidden="true" />
-              <CodeChip board={board} />
+              {board.shared ? <ViewOnlyChip /> : <CodeChip board={board} />}
+              {board.onShare && <ShareButton onShare={board.onShare} />}
               {board.live && !board.plain && <SyncPill live={board.live} />}
             </>
           )}

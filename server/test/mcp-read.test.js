@@ -273,6 +273,40 @@ describe('password boards', () => {
   });
 });
 
+describe('share links and app keys', () => {
+  test('no tool ever returns one, and neither opens the MCP or a board through it', async () => {
+    const made = await web.request('/api/boards', { method: 'POST', body: { code: 'shared-crew', actor: 'Path' } });
+    const post = (path, body) => web.request(`/api/boards/shared-crew${path}`, { method: 'POST', body: { actor: 'Path', ...body }, cookie: made.cookie });
+    const { token } = (await post('/share')).body.share;
+    const { secret } = (await post('/keys', { name: 'Raid helper', permission: 'move' })).body;
+    const card = (await post('/cards', { title: 'Rust', lane: 'up_next' })).body.card;
+    const moved = await web.request(`/api/app/cards/${card.id}/move`, {
+      method: 'POST', body: { lane: 'played', position: 1 }, headers: { authorization: `Bearer ${secret}` },
+    });
+    assert.equal(moved.status, 200);
+
+    const history = await call('get_history', { code: 'shared-crew' });
+    assert.deepEqual(history.changes.map((c) => c.text), [
+      'Raid helper moved Rust · Up Next → Played',
+      'Path added Rust to Up Next',
+      'Path created the app key Raid helper · Read and move cards',
+      'Path created a share link · view only',
+      'Path created the board',
+    ]);
+    const answers = [history, await call('get_board', { code: 'shared-crew' }), await call('get_card', { code: 'shared-crew', card: card.id })];
+    const text = JSON.stringify(answers);
+    for (const s of [token, secret.slice(4)]) assert.ok(!text.includes(s));
+
+    for (const s of [token, secret]) {
+      assert.ok((await call('get_board', { code: s })).error);
+      const res = await fetch(`http://127.0.0.1:${mcp.address().port}/mcp`, {
+        method: 'POST', headers: { authorization: `Bearer ${s}`, 'content-type': 'application/json' }, body: '{}',
+      });
+      assert.equal(res.status, 401);
+    }
+  });
+});
+
 describe('the MCP never says a code it wasn’t given', () => {
   test('no answer or error, across every call above, names a board code other than the one asked about', async () => {
     const codes = ['pnc-raids', 'other-crew', 'locked-vault', 'going-soon', 'long-gone'];

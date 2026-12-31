@@ -14,7 +14,7 @@ import { linkify } from './linkify.js';
 /**
  * The card panel's three sections (design/v1 Detail-Desktop, Detail-Phone 1 and 2):
  *
- *   GoLive       the date, or "Not set" with Set date
+ *   GoLive       the date, or "Not set" with Set date (no onSet: view only, no button; pages/SharedPage.jsx)
  *   ServerInfo   the text with its http(s) links clickable, and Copy all; or "No server info yet"
  *   Players      who's signed up, added and removed right here (no edit mode)
  *
@@ -40,11 +40,15 @@ export function GoLive({ value, paused, onSet }) {
       ) : (
         <div className="golive">
           <span className="badge badge-unset">Not set</span>
-          <span className="grow" />
-          <button type="button" className="btn btn-tint btn-sm" onClick={onSet} disabled={paused}>
-            <CalendarIcon size={16} />
-            Set date
-          </button>
+          {onSet && (
+            <>
+              <span className="grow" />
+              <button type="button" className="btn btn-tint btn-sm" onClick={onSet} disabled={paused}>
+                <CalendarIcon size={16} />
+                Set date
+              </button>
+            </>
+          )}
         </div>
       )}
     </section>

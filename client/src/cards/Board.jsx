@@ -683,9 +683,9 @@ function ArrowIcon({ down }) {
 // How long a card wears someone else's change: the ring fades over --dur-flash, the name tag a little longer.
 const FLASH_MS = 2600;
 
-const EMPTY = { up_next: 'Nothing up next', now_playing: 'Nothing on yet', played: 'Nothing played yet' };
+export const EMPTY = { up_next: 'Nothing up next', now_playing: 'Nothing on yet', played: 'Nothing played yet' };
 
-function Skeleton() {
+export function Skeleton() {
   return (
     <div className="lanes" aria-busy="true" aria-label="Loading the board">
       {LANES.map((lane, i) => (
@@ -727,4 +727,4 @@ function LoadError({ offline, timedOut, onRetry }) {
   );
 }
 
-const formatTime = (d) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+export const formatTime = (d) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });

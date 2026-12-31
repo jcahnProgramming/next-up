@@ -90,7 +90,7 @@ function harness({ online = true } = {}) {
       });
       conns.push(conn);
     });
-  const live = (since = 10) =>
+  const live = (since = 10, more = {}) =>
     connectLive({
       code: 'pnc',
       since,
@@ -112,6 +112,7 @@ function harness({ online = true } = {}) {
         if (t) t.done = true;
       },
       isOnline: () => env.online,
+      ...more,
     });
   return { env, live };
 }
@@ -301,5 +302,36 @@ describe('live connection (client/src/live/connection.js)', () => {
     c.retry();
     assert.equal(env.conns.length, 2);
     assert.match(env.last().url, /since=5/);
+  });
+});
+
+describe('a shared page’s stream (connectLive with a url)', () => {
+  test('signals on ready and on every change, and stops for good when the link ends or no longer works', async () => {
+    for (const how of ['ended', 'link_gone']) {
+      const { env, live } = harness();
+      let signals = 0;
+      live(0, { url: '/api/shared/tok/live', onSignal: () => signals++ });
+      assert.equal(env.last().url, '/api/shared/tok/live');
+      env.last().open();
+      env.last().send('event: ready\ndata: {}\n\n');
+      await flush();
+      assert.equal(env.status(), 'live');
+      assert.equal(signals, 1, 'a change made while connecting is picked up');
+      env.last().send('event: changed\ndata: {}\n\n');
+      await flush();
+      assert.equal(signals, 2);
+      if (how === 'ended') env.last().send('event: ended\ndata: {}\n\n');
+      else {
+        env.last().end();
+        await flush();
+        await env.advance(1300);
+        env.last().json(404, { code: 'link_gone' });
+      }
+      await flush();
+      assert.equal(env.gone, 1);
+      const n = env.conns.length;
+      await env.advance(120_000);
+      assert.equal(env.conns.length, n, 'never tries again');
+    }
   });
 });

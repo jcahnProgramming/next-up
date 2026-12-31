@@ -37,7 +37,11 @@ export function liveWrites({ hub }) {
   return (req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD') return next();
     const boardId = req.board.id;
+    // 'close' without 'finish': whoever asked left before the answer, but the change was still made.
     res.on('finish', () => hub.notify(boardId));
+    res.on('close', () => {
+      if (!res.writableFinished) hub.notify(boardId);
+    });
     const record = hub.recorder(tabOf(req.headers['x-nu-tab']));
     return record ? appendContext.run(record, next) : next();
   };

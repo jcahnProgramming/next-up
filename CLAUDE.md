@@ -9,7 +9,7 @@ it has one.
 
 ---
 
-## What Next Up is (the agreed spec: complete since 0.9.0, released as 1.0.0 once it was in real use)
+## What Next Up is (the agreed spec: complete since 0.9.0, released as 1.0.0 once it was in real use; share links and app keys added in 1.1.0)
 
 - The front page has one box: type a code to open that board, or create it if it doesn't exist.
 - A board has three lanes: **Up Next**, **Now Playing**, **Played**. Cards drag between and within lanes.
@@ -18,7 +18,9 @@ it has one.
   field, and a player sign-up list (+ Add Player).
 - **Optional per-board password, chosen at creation only.** Without one, the board is fully open to anyone with the
   code, for life. With one, someone without the password sees only a lock screen; it can be changed later but never
-  removed. There is no view-only mode (see "Access model").
+  removed.
+- **A board can be shared to look at** through a view-only link, and **opened to another app** with an app key. Each
+  gives a short, fixed list of fields and nothing else (see "Share links and app keys").
 - **Boards can be retired** (deleted) by anyone who can edit them; restorable for 24 hours, then purged.
 - **Every change is logged** against the per-browser display name. Card edits, deletes and moves can be restored;
   password changes are logged but never restorable.
@@ -38,7 +40,8 @@ Never build a stub that pretends part of this works. Until a piece ships, its pa
 - **Board passwords are optional.** A board without a password is fully open to anyone with the code: viewing and
   editing, sign-ups included.
 - **A board with a password shows nothing but a lock screen** to someone without it: no board name beyond the code
-  they typed, no cards, counts or logos, and no API response that leaks them. **There is no view-only mode.**
+  they typed, no cards, counts or logos, and no API response that leaks them. The one view-only way in is the
+  board's share link, which someone who can edit the board has to make; the lock screen never mentions it.
 - **Unlocking is remembered per browser.** A lock button on the code chip in the top bar forgets it; it appears only
   on a password board unlocked in this browser. When a board's password changes, browsers holding the old one land on
   a "the board's password changed" lock screen, not a generic error.
@@ -70,6 +73,9 @@ Never build a stub that pretends part of this works. Until a piece ships, its pa
     covering every board, the lock screen and Settings' current-password checks: failing in one place counts against
     the other. Each attempt claims its slot before hashing (so parallel guesses can't slip past) and only a right
     password gives its own slot back; success never resets the count.
+  - Bad share links (`limits.badLinks`) and bad app keys (`limits.badKeys`): **30 per network per 15 minutes** each.
+    Past it nothing is looked at, so a working link or key gets the same 429. Each key: **60 requests a minute**
+    (`limits.keyRequests`).
 - **The total number of boards is capped** at `MAX_BOARDS` = 500 (`server/boards/routes.js`), checked again inside
   the creating transaction. Creating past the cap is refused with a plain message ("Next Up is full"), never a silent
   failure; a free code's lookup already says so. The cap is how a public, account-free app stays bounded.
@@ -82,7 +88,7 @@ Never build a stub that pretends part of this works. Until a piece ships, its pa
   HTTPS; `server/boards/grants.js`), HMAC-signed with `server_secrets.access_grant_key` and carrying the board id and
   password version. A version older than the board's is "the board's password changed". Page script never sees it;
   the lock button asks the server to clear it.
-- **Every board route lives under `/api/boards/:code`** and, except `lock` and `unlock`, is registered after
+- **Every browser route to a board lives under `/api/boards/:code`** and, except `lock` and `unlock`, is registered after
   `requireAccess` in `server/boards/routes.js`, so it is protected by construction (the live stream included). A password board without access
   answers only `{ status: 'locked', code }` (plus `reason: 'password_changed'`), to every method and every path.
 - **The display name is per browser** (localStorage) and is a label, not an identity: anyone can type any name. The
@@ -93,13 +99,49 @@ Never build a stub that pretends part of this works. Until a piece ships, its pa
 - The only per-browser settings are the theme and the display name. (Which password boards this browser has unlocked
   is per-browser state, not a setting.)
 
+## Share links and app keys
+
+Rules shared with the client: `server/core/shareRules.js`. Tables, triggers and the key: migration 007.
+
+- **What they give is built up, never cut down.** `server/share/view.js` is their only serializer: its own query names
+  each column it reads. `sharedView` (viewers): `{ title, lanes: [{ id, name, cards: [{ title, logo, goLive,
+  playerCount }] }] }`. `keyView` (app keys): the same, each card also with `id` and `position` (1 = top). **Never sent
+  to either:** the board code, server info or whether it exists, player names, history, who changed what, whether the
+  board has a password. Viewers get no ids. Never start from the board's normal answer and remove fields.
+- **The link** is `/s/<token>`, one per board. The token is HMAC-SHA256 of the board id, a share version and a random
+  per-link salt, keyed with `server_secrets.share_link_key` (read only by `server/share/links.js`); only its SHA-256
+  is stored. The salt is there because SQLite reuses a purged board's id. Anyone with edit access manages it
+  (`/api/boards/:code/share`, `server/share/routes.js`); New link and Turn off end open viewers at once, and turning
+  sharing on again makes a new link. A password change leaves it alone unless sent `newLink: true` (one transaction).
+  The page title is optional, up to 60 characters, "Shared board" without one, and refused if it contains the code.
+- **Viewers** use `/api/shared/<token>` and `…/live` (`server/share/public.js`). Every link that doesn't work (wrong,
+  old, off, deleting, purged) gives the identical 404 `link_gone`. Everything is no-store and noindex, sets no cookie,
+  and the page's HTML is the general one (link previews say only "Next Up").
+- **Viewers never get the board's event stream.** Theirs (`server/share/hub.js`) sends only `ready`, `changed` and
+  `ended`, all with `{}`, and `changed` only when `sharedView` itself has changed: otherwise its timing would show that
+  something hidden was edited. The page then reloads the safe answer. Viewer streams have their own counts.
+- **App keys** (`server/keys/`): `nuk_` and 32 random bytes, shown once, only the SHA-256 stored; "Read" (`read`) or
+  "Read and move cards" (`move`); at most `MAX_KEYS` = 5 per board, enforced by a trigger too. `/api/app` is their
+  only address (`server/keys/api.js`): `GET /board` and `POST /cards/:id/move { lane, position, requestId? }`. The key
+  alone decides the board: no code in any address or answer, no cookie read or set, no CORS headers ever.
+- **A key's move is an ordinary move** (`server/cards/move.js`, shared with the browser's route): `card.moved` with
+  the key's name as the actor, restorable. A `requestId` is remembered with its move until the key is removed
+  (`app_key_moves`): repeating it never moves a card again; using it for a different move is refused. Keys can't do
+  anything else, and a deleting board refuses their moves.
+- **Managing either** needs edit access, asks the display name first, and logs `share.created`, `share.replaced`,
+  `share.turned_off`, `share.title_changed { before, after }`, `app_key.created` / `app_key.removed
+  { name, permission }`: never the token or key, never restorable.
+- A deleting board can't be viewed through its link; restoring it makes the same link work again. Purging it deletes
+  its link, keys and remembered requests.
+
 ## Settings page
 
 - **Theme picker** (the five themes, with Light/Dark following the device by default as "Match device") and
   **display name**. Both are per browser.
 - **"This board"** (`client/src/pages/settings/BoardSettings.jsx`): **change password** (password boards only;
-  current password, new, and again; a confirmation before anything is sent; the check shares the wrong-password
-  counter and shows its "too many tries" countdown) and **delete board** (type the code to confirm). There is no
+  current password, new, and again; a confirmation before anything is sent, which offers "New share link too" when the
+  board is shared; the check shares the wrong-password counter and shows its "too many tries" countdown), the **share
+  link** and **app keys** (`client/src/share/`), and **delete board** (type the code to confirm). There is no
   "set" or "remove": a password is chosen only at creation and can never be removed. It shows only when Settings was
   opened from an open board (the top bar's Settings link carries the code in history state, `chrome/AppShell.jsx`)
   and the server still opens it for this browser; from the landing page or a lock screen it is absent. While the
@@ -134,7 +176,7 @@ Never build a stub that pretends part of this works. Until a piece ships, its pa
     event but the deletion's own (trigger `events_paused_while_deleting`, migration 006), so nothing can change.
     The code stays taken and the board still counts against `MAX_BOARDS`. The sweep (`app.locals.sweep`, every
     `SWEEP_MS` = 10 min from `index.js`, and once at start-up) purges boards past 24 hours (players, cards, events,
-    board, in one transaction, re-checked inside it) and ends their live streams with `gone`; looking up or creating a
+    share link, app keys, board, in one transaction, re-checked inside it) and ends their live streams with `gone`; looking up or creating a
     code whose board is past its 24 hours purges it first, so the countdown reaching zero means the code is free. A
     restored board has `deleted_at` NULL and is never touched (the `*_purge_only_retired` triggers refuse it too).
 - Deleting a card or player is a logged change that can be restored, never a hard delete. Cards are tombstoned
@@ -182,7 +224,7 @@ Never build a stub that pretends part of this works. Until a piece ships, its pa
   `{ cardId, playerId, name, position }` (removed and restored are restorable; `position` is the 0-based place in the
   sign-up list; `server/players/events.js`). `board.password_changed` `{}`, `board.deletion_scheduled` `{ purgeAt }`
   and `board.deletion_cancelled` `{}` (`server/boards/events.js`) are never restorable through History: a password
-  change can't be undone, and a deletion has its own Restore. Card and player queries shared by routes and restores live in
+  change can't be undone, and a deletion has its own Restore. The share link and app key types are listed under "Share links and app keys". Card and player queries shared by routes and restores live in
   `server/cards/store.js` and `server/players/store.js`.
 - **History** (`server/history/routes.js`, `client/src/history/`): `GET /api/boards/:code/history` pages the log
   newest first, 50 at a time (`?before=` cursor, at most 100 per answer, `?card=` for one card through the
@@ -292,9 +334,11 @@ preflight fails if any is unset. Never hardcode them back into the workflow or c
 - The key that signs access cookies is generated by a migration into `server_secrets` (in the database, not
   `.env`). Nothing may read it except `server/boards/grants.js`.
 - `TRUSTED_PROXIES` (optional, not a secret) is read at start-up; a malformed value stops the web app from booting.
-- Server logs never contain a board code (`loggablePath` in `server/core/errors.js` turns it into `:code`), a request
-  body, a password or hash, a cookie, a token or server info.
-- Never log or return a token, a board password or its hash, an access cookie or the signing key, including inside
+- `share_link_key` is made by a migration too; nothing may read it except `server/share/links.js`.
+- Server logs never contain a board code or a share token (`loggablePath` in `server/core/errors.js` turns them into
+  `:code` and `:token`), a request
+  body, a password or hash, a cookie, a token, an app key or server info.
+- Never log or return a token (a share link goes only to someone who can edit its board; an app key is shown once), a board password or its hash, an access cookie or the signing key, including inside
   error messages.
 
 ## MCP
@@ -306,8 +350,9 @@ preflight fails if any is unset. Never hardcode them back into the workflow or c
   `mcp/server.js` or `mcp/app.js` to add a tool. Every tool is registered with `readOnlyHint`.
 - The MCP process opens the database `query_only`: SQLite itself refuses writes from it.
 - Keep tool names stable: a rename breaks every connected client.
-- **What MCP can never return**: board passwords or their hashes, the token, the access-grant key, anything that
-  unlocks a password board or grants editing.
+- **What MCP can never return**: board passwords or their hashes, the token, the access-grant key, the share-link key, a
+  share link or an app key, anything that unlocks a password board or grants editing. It can't use a link or key either.
+  (`get_history` words their events as History does: a key's name, never the key.)
 - **Boards by code only** (`server/mcp/resolvers/board.js`): every board tool takes the code it was given. No tool
   lists, searches or enumerates boards or codes, and no answer or error names a code the caller didn't give. A
   password board answers exactly `{ status: 'locked' }` to every tool and every argument (the hash is never even
@@ -335,7 +380,7 @@ preflight fails if any is unset. Never hardcode them back into the workflow or c
 building any screen; where an artboard contradicts this file, this file wins and the conflict gets raised.
 
 Apple styling: glass, translucency, restraint, content-forward. No navigation menu: a sticky glass top bar with the
-name and its buttons (History on a board you can open, Settings), and one glass strip along the bottom with the
+name and its buttons (Share and History on a board you can open, Settings), and one glass strip along the bottom with the
 version on the left and the coffee link on the right.
 
 - **The bottom strip** (`client/src/chrome/AppShell.jsx`, class `coffee-bar`) is pinned to the bottom of the
@@ -421,6 +466,8 @@ version on the left and the coffee link on the right.
   clock.
 - Password changes, deleting, restoring and purging: `server/test/board-settings.test.js` (`sweep()` from `startApp()`
   runs the purge on the test's clock).
+- Share links and app keys: `server/test/share.test.js` and `server/test/app-keys.test.js`. A unique marker sits in
+  every private field and must appear in no viewer or key answer, error or live signal: add one for any new field.
 - Drag tests use real input (DevTools protocol) or a lost-capture simulation: events dispatched from page script never
   engage real pointer capture, so they hide drag bugs.
 - Visual pass in at least two themes, plus phone width (390 px), with no horizontal scroll.

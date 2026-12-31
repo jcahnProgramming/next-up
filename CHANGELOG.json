@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "1.1.0",
+      "date": "2026-12-31",
+      "title": "Share a board to look at, and let other apps in",
+      "sections": {
+        "New": [
+          "Share a view-only link. The Share button beside a board’s code copies a link that shows the three lanes and, for each game, its name, art, go-live date and how many people signed up. It updates live. People with the link can’t change anything, and they never see the board’s code, server info, who signed up or the history. It works for boards with a password too, without giving the password away.",
+          "Settings, under “This board”: copy the link again, swap it for a new one (the old one stops at once, for people viewing it right now too), turn sharing off, or give the shared page a title of its own.",
+          "App keys, in the same place: let another app read one board, or read it and move its cards. Each key has a name, is shown once, and can be removed at any moment. A board can have five. Moves made with a key show in History under the key’s name and can be restored like any other."
+        ],
+        "Improved": [
+          "Changing a board’s password leaves its share link working; tick “New share link too” to replace the link at the same time.",
+          "Deleting a board switches off its link and stops its keys moving cards. Restoring it brings them back; once the 24 hours are up they’re erased with the board."
+        ]
+      }
+    },
+    {
       "version": "1.0.2",
       "date": "2026-11-07",
       "title": "Security updates",

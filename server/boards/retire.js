@@ -6,7 +6,7 @@
  * and the database refuses any event but the deletion's own: migration 006) until someone restores it, which clears
  * `deleted_at`. Its code stays taken and it still counts against the board cap.
  *
- * Once RETIRE_MS has passed, the board is purged: its players, cards, events and row, in one transaction, and its
+ * Once RETIRE_MS has passed, the board is purged: its share link, app keys, players, cards, events and row, in one transaction, and its
  * code is free. The sweep does it every SWEEP_MS (index.js); opening or creating its code after the deadline does it
  * first, so "deleted in 0m" is never a board that still opens. Purging is the one exception to keeping boards and
  * their history forever (CLAUDE.md "Data rules"). It never touches a board whose `deleted_at` is NULL (restored, or
@@ -49,13 +49,15 @@ export const deletedAtNow = (now) => iso(now);
 
 /**
  * Purges one board if, inside this transaction, it is still retired and past its 24 hours. True when it was purged.
- * Players go first (they reference cards), then cards, then events (one statement, so restores that reference other
+ * Its share link and app keys go too. Players go before cards (they reference them), then then events (one statement, so restores that reference other
  * events of the board go with them), then the board.
  */
 export function purgeBoard(db, boardId, now) {
   return db.transaction(() => {
     const row = db.prepare('SELECT id, deleted_at FROM boards WHERE id = ? LIMIT 1').get(boardId);
     if (!row || !isExpired(row, now)) return false;
+    db.prepare('DELETE FROM share_links WHERE board_id = ?').run(boardId);
+    db.prepare('DELETE FROM app_keys WHERE board_id = ?').run(boardId); // and their request ids (ON DELETE CASCADE)
     db.prepare('DELETE FROM players WHERE card_id IN (SELECT id FROM cards WHERE board_id = ?)').run(boardId);
     db.prepare('DELETE FROM cards WHERE board_id = ?').run(boardId);
     db.prepare('DELETE FROM events WHERE board_id = ?').run(boardId);

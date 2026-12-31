@@ -9,10 +9,14 @@ import { DeleteBoard, formatLeft, RestoreBoard, useTimeLeft, withDeadline } from
 import { PasswordField } from '../../boards/PasswordField.jsx';
 import { Countdown } from '../../boards/states.jsx';
 import { useAskName } from '../../prefs/NamePrompt.jsx';
+import { KeySettings } from '../../share/KeySettings.jsx';
+import { ShareSettings, useBoardPart } from '../../share/ShareSettings.jsx';
+import { loadShare } from '../../share/api.js';
 
 /**
  * Settings' "This board" (design/v1 Settings.dc.html, built to CLAUDE.md where they differ): change password
- * (password boards only) and delete board. Shown only for a board this browser can open: Settings asks the server
+ * (password boards only), the view-only share link (share/ShareSettings.jsx), app keys (share/KeySettings.jsx) and
+ * delete board. Shown only for a board this browser can open: Settings asks the server
  * first, and a board that answers locked (or free, or "too many tries") gets no section at all.
  *
  * There is no "set password" or "remove password": a password is chosen only when a board is created, and once
@@ -67,28 +71,43 @@ export function BoardSettings({ code }) {
         (state.deletion ? (
           <Deleting code={code} deletion={state.deletion} onBoard={update} onLost={setState} />
         ) : (
-          <>
-            {state.board.hasPassword ? (
-              <ChangePassword code={code} onBoard={update} onLost={setState} />
-            ) : (
-              <div className="pw-state">
-                <span className="icon-circle icon-circle-row ic-neutral">
-                  <LockIcon size={18} open />
-                </span>
-                <span className="pw-state-text">
-                  <span className="pw-state-title">No password</span>
-                  <span className="pw-state-sub">
-                    Anyone with the code can open and edit this board. A password can only be chosen when a board is
-                    created, so this one stays open.
-                  </span>
-                </span>
-              </div>
-            )}
-            <hr className="settings-rule" />
-            <DeleteRow code={code} onBoard={update} onLost={setState} />
-          </>
+          <OpenBoard code={code} board={state.board} onBoard={update} onLost={setState} />
         ))}
     </section>
+  );
+}
+
+// Everything about a board that isn't being deleted. The share link is held here because changing the password can
+// replace it too.
+function OpenBoard({ code, board, onBoard, onLost }) {
+  // For the parts below: true when the answer means the board itself moved on, and the section has changed to say so.
+  const movedOn = (r) => lost(r, { onBoard, onLost });
+  const [share, setShare, reloadShare] = useBoardPart(loadShare, code, movedOn);
+  return (
+    <>
+      {board.hasPassword ? (
+        <ChangePassword code={code} sharing={Boolean(share.share?.on)} onNewLink={reloadShare} onBoard={onBoard} onLost={onLost} />
+      ) : (
+        <div className="pw-state">
+          <span className="icon-circle icon-circle-row ic-neutral">
+            <LockIcon size={18} open />
+          </span>
+          <span className="pw-state-text">
+            <span className="pw-state-title">No password</span>
+            <span className="pw-state-sub">
+              Anyone with the code can open and edit this board. A password can only be chosen when a board is created, so
+              this one stays open.
+            </span>
+          </span>
+        </div>
+      )}
+      <hr className="settings-rule" />
+      <ShareSettings code={code} hasPassword={board.hasPassword} state={share} setState={setShare} onRetry={reloadShare} onLost={movedOn} />
+      <hr className="settings-rule" />
+      <KeySettings code={code} onLost={movedOn} />
+      <hr className="settings-rule" />
+      <DeleteRow code={code} onBoard={onBoard} onLost={onLost} />
+    </>
   );
 }
 
@@ -120,7 +139,7 @@ function lost(r, { onBoard, onLost }) {
   return true;
 }
 
-function ChangePassword({ code, onBoard, onLost }) {
+function ChangePassword({ code, sharing, onNewLink, onBoard, onLost }) {
   const { toast } = useTopbar();
   const askName = useAskName();
   const [open, setOpen] = useState(false);
@@ -177,16 +196,21 @@ function ChangePassword({ code, onBoard, onLost }) {
     if (Object.keys(found).length === 0) setPhase('confirming');
   };
 
-  const save = async () => {
+  const save = async (newLink) => {
     if (!(await askName(`change the password of ${code}`))) return setPhase('entering');
     setPhase('saving');
-    const r = await changePassword(code, current, next);
+    const r = await changePassword(code, current, next, newLink);
     if (r.kind === 'open') {
       reset();
       closeForm();
       setPhase('entering');
       setSaid('Password changed.');
-      toast('Password changed. This browser stays in; everyone else needs the new one.');
+      toast(
+        newLink
+          ? 'Password changed, and the old share link has stopped. Copy the new one below.'
+          : 'Password changed. This browser stays in; everyone else needs the new one.',
+      );
+      if (newLink) onNewLink();
       return onBoard(r.board);
     }
     if (lost(r, { onBoard, onLost })) return undefined;
@@ -330,15 +354,16 @@ function ChangePassword({ code, onBoard, onLost }) {
         </form>
       )}
 
-      {phase === 'confirming' && <ConfirmChange code={code} onConfirm={save} onClose={() => setPhase('entering')} />}
+      {phase === 'confirming' && <ConfirmChange code={code} sharing={sharing} onConfirm={save} onClose={() => setPhase('entering')} />}
     </>
   );
 }
 
 // design/v1 Settings "change: confirmation". Shown before anything is sent; the current password is checked when
 // it is (one try, not two).
-function ConfirmChange({ code, onConfirm, onClose }) {
+function ConfirmChange({ code, sharing, onConfirm, onClose }) {
   const titleId = useId();
+  const [newLink, setNewLink] = useState(false);
   return (
     <Overlay kind="modal" labelledBy={titleId} onClose={onClose}>
       <div className="modal-body">
@@ -352,12 +377,21 @@ function ConfirmChange({ code, onConfirm, onClose }) {
           Everyone else will need the new password for <span className="code-text">{code}</span>. Anyone who has it open
           now gets the lock screen straight away, and so does every browser that saved the old one. This browser stays in.
         </p>
+        {sharing && (
+          <label className="check-row">
+            <input type="checkbox" checked={newLink} onChange={(e) => setNewLink(e.target.checked)} />
+            <span className="check-text">
+              <span className="pw-state-title">New share link too</span>
+              <span className="pw-state-sub">Otherwise the view-only link stays the same and keeps working.</span>
+            </span>
+          </label>
+        )}
         <p className="modal-note">Tell the guild the new one before you go. Nobody can recover a forgotten password.</p>
         <div className="modal-actions">
           <button type="button" className="btn btn-quiet" onClick={onClose} data-autofocus>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary" onClick={onConfirm}>
+          <button type="button" className="btn btn-primary" onClick={() => onConfirm(newLink)}>
             Change password
           </button>
         </div>

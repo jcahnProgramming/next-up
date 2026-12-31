@@ -1,7 +1,9 @@
 import express from 'express';
 import '../boards/events.js';
 import { storeOf } from '../cards/events.js';
+import '../keys/events.js';
 import '../players/events.js';
+import '../share/events.js';
 import { getEvent, lineOf, listEvents, planRestore, restorersOf } from '../core/events.js';
 
 /**

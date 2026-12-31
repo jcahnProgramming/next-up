@@ -16,6 +16,8 @@ Built by Jamie Cahn · https://jamiecahn.com
 - **Live updates.** Changes appear for everyone viewing the board as they happen, with a "Live" indicator that only says Live while it's actually connected.
 - **Full history with restore.** Every change is logged with who made it. Card edits, deletes, moves and removed sign-ups can be restored, and a restore can itself be undone.
 - **Optional password, chosen once at creation.** With one, someone who has only the code sees a lock screen and nothing else, so server info stays private.
+- **A view-only link to share.** Show people the lanes and cards without giving them the code: they can't change anything or see server info, names or history.
+- **App keys.** Let another app read one board, or move its cards, over a small HTTP API.
 
 ## Why I built it
 
@@ -31,13 +33,52 @@ I built Next Up so my WoW guild, Post Nerf Clarity, could plan our next game tog
 
 **Live sync.** Each open board holds a Server-Sent Events stream. When anyone changes something, everyone else sees it within a moment, with a short highlight saying who did what. If the connection drops, the board says so, shows how old it is, pauses editing until it's back, then catches up on exactly the changes it missed. Two people saving the same card never silently overwrite each other: the second save sees the newer version first.
 
-**Deleting a board.** Anyone who can open a board can delete it from Settings by typing its code. For 24 hours it shows a countdown with a Restore button; after that the board and its whole history are erased and the code is free again.
+**Share links.** The Share button makes one view-only link per board, `/s/<token>`. It shows the lanes in order and each card's title, art, go-live date and number of sign-ups, and updates live. It never sends the board's code, server info, player names, history, or whether the board has a password. In Settings you can copy it, replace it (the old one stops at once, open viewers included), turn it off, or give the shared page a title. Changing the password doesn't change the link unless you ask for that too. A link that is wrong, replaced or switched off always gives the same answer: "This link doesn't work any more". Anyone who has the link can pass it on.
 
-**The read-only MCP server.** A second process exposes boards to AI assistants such as Claude over the [Model Context Protocol](https://modelcontextprotocol.io) (Streamable HTTP at `POST /mcp`). Its tools are `get_board`, `get_card`, `get_history` and `get_version`. It opens the database read-only, so SQLite itself refuses writes from it, needs a bearer token (`MCP_BEARER_TOKEN`) on every request, only reads a board whose code you give it, and answers only "locked" for password boards. Keep it on your own network: it is not meant to be public.
+**App keys.** Up to five per board, made in Settings; see [Use a board from another app](#use-a-board-from-another-app).
 
-**Abuse limits.** With no accounts, limits are per network (IPv6 grouped by /64): 30 unknown codes or board creations per 15 minutes, and 10 wrong passwords per 15 minutes across all boards, the lock screen and Settings together. There are also caps of 500 boards, 200 cards per board and 100 players per card. The rate limits live in memory, so a restart resets them.
+**Deleting a board.** Anyone who can open a board can delete it from Settings by typing its code. For 24 hours it shows a countdown with a Restore button, its share link shows nothing and its app keys can't move cards; after that the board, its whole history, its link and its keys are erased and the code is free again.
+
+**The read-only MCP server.** A second process exposes boards to AI assistants such as Claude over the [Model Context Protocol](https://modelcontextprotocol.io) (Streamable HTTP at `POST /mcp`). Its tools are `get_board`, `get_card`, `get_history` and `get_version`. It opens the database read-only, so SQLite itself refuses writes from it, needs a bearer token (`MCP_BEARER_TOKEN`) on every request, only reads a board whose code you give it, and answers only "locked" for password boards. It never returns share links or app keys, and can't use them (History does name an app key that was made, removed or moved a card). Keep it on your own network: it is not meant to be public.
+
+**Abuse limits.** With no accounts, limits are per network (IPv6 grouped by /64): 30 unknown codes or board creations per 15 minutes, and 10 wrong passwords per 15 minutes across all boards, the lock screen and Settings together. Share links that don't work, and app keys that don't work, are each limited to 30 per 15 minutes; past that, working ones are refused from that network too until it clears. Each app key can make 60 requests a minute. There are also caps of 500 boards, 200 cards per board and 100 players per card. The rate limits live in memory, so a restart resets them.
 
 **Security headers.** Every response carries a Content-Security-Policy that allows only Next Up's own scripts, styles, fonts and images (no inline scripts, no framing), plus `nosniff`, `Referrer-Policy: no-referrer` (a board's address holds its code) and a Permissions-Policy that denies every device feature. The coffee link is a plain link: nothing from another site loads.
+
+### Use a board from another app
+
+Open the board, go to Settings, and under "This board" choose **Create key**. Pick "Read" or "Read and move cards", and copy the key: it is shown once. The key decides the board, so no address contains a board code, and a key can never reach another board. Treat it like a password.
+
+```bash
+curl https://nextup.postnerfclarity.com/api/app/board -H "Authorization: Bearer $NEXT_UP_KEY"
+```
+
+```
+{ title, lanes: [ { id, name, cards: [ { id, position, title, logo, goLive, playerCount } ] } ] }
+```
+
+Lanes are `up_next`, `now_playing` and `played`, in that order. `position` 1 is the top of the lane, `goLive` is `YYYY-MM-DD` or null, and `logo` is an id from `logos/` or null. A card's `id` never changes. `title` is the shared page's title ("Shared board" if it has none).
+
+To move a card, with a "Read and move cards" key:
+
+```bash
+curl https://nextup.postnerfclarity.com/api/app/cards/12/move -H "Authorization: Bearer $NEXT_UP_KEY" \
+  -H "Content-Type: application/json" -d '{ "lane": "now_playing", "position": 1, "requestId": "a-unique-id" }'
+```
+
+It answers `{ moved, repeated, card }`, where `card` is the card as it is now, with its `lane` (null if it has since been deleted). A position past the end means the bottom. `requestId` is optional (1–64 letters, digits, `.`, `_`, `:`, `-`): send the same move with the same id again and the card is not moved twice; you get `repeated: true`.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 400 | | The lane, position or requestId isn't valid; `field` says which |
+| 401 | `bad_key` | The key is missing, wrong or removed |
+| 403 | `read_only` | A "Read" key tried to change something |
+| 404 | `card_gone` | No such card on this board |
+| 409 | `board_deleting` | The board is being deleted, so nothing can move |
+| 409 | `request_id_reused` | That requestId was used for a different move |
+| 429 | `too_many_keys`, `too_many_requests` | Slow down; `Retry-After` says for how long |
+
+There are no CORS headers, so call it from a server or a script, not from another website's page.
 
 ### TRUSTED_PROXIES
 
@@ -110,7 +151,7 @@ Everything lives in one SQLite database, `data/next-up.db`. Unlocks and display 
 - **By hand:** `docker exec next-up node server/tools/backup.js now` (also `list`, and `verify <file>`).
 - **Restoring:** [RESTORE.md](RESTORE.md) walks through checking a backup, swapping it in, and undoing the restore.
 
-A backup holds everything in the database, including password hashes and the key that signs access cookies: keep the backup folder private.
+A backup holds everything in the database, including password hashes, the key that signs access cookies and the key share links are made from: keep the backup folder private.
 
 ## Tech stack
 
@@ -127,6 +168,8 @@ client/          React app: pages, board and cards, history, themes, settings
 server/          Express API, SQLite schema and migrations, rate limits, MCP server
   boards/ cards/ players/ history/   one folder per feature: routes, stores and the events they log
   live/          Server-Sent Events hub for live sync
+  share/         view-only links: what viewers get, their page's API and live signal
+  keys/          app keys and the API they open
   core/          database, schema, codes, passwords, positions, rate limits, backups, headers
   mcp/           the read-only MCP server and its tools (resolvers/)
   tools/         backup command-line tool
@@ -144,10 +187,10 @@ docs/            README images
 No. There are no accounts, logins or emails. The board code is the key, plus the password if the board has one. Next Up asks for a display name the first time your browser changes something, only so History can say who did what; "Not now" records your changes as "Someone".
 
 **Who can see my board?**
-Anyone who has its code, if it has no password: they can view and edit it. If it has a password, someone with only the code sees a lock screen with the code they typed and nothing else: no name, cards, counts or server info. Boards aren't listed or searchable anywhere, including through the MCP server.
+Anyone who has its code, if it has no password: they can view and edit it. If it has a password, someone with only the code sees a lock screen with the code they typed and nothing else: no name, cards, counts or server info. If someone has made a share link, anyone with that link can see the lanes and cards (not server info, names or history) but can't change anything, password or not. Boards aren't listed or searchable anywhere, including through the MCP server.
 
 **What happens if I forget the password?**
-It can't be recovered, reset or removed, and changing it needs the current one. Browsers that already unlocked the board stay unlocked until someone presses the lock or the password changes.
+It can't be recovered, reset or removed, and changing it needs the current one. Browsers that already unlocked the board stay unlocked until someone presses the lock or the password changes. A share link still shows the board, but can't open it.
 
 **What happens when I delete a card or a board?**
 A deleted card leaves the board for everyone but stays in History, where anyone can restore it. A deleted board shows a 24-hour countdown with a Restore button; after that it and its history are erased and its code is free again.

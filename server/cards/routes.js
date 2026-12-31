@@ -4,6 +4,7 @@ import { MAX_CARDS, cardLimitMessage, checkLane, checkLogo, checkTitle } from '.
 import { appendEvent, latestEventId } from '../core/events.js';
 import { createPlayersRouter } from '../players/routes.js';
 import { CARD_CREATED, CARD_DELETED, CARD_DETAIL_EDITED, CARD_EDITED, CARD_MOVED } from './events.js';
+import { moveCard } from './move.js';
 import { cardBody, cardStore, detailOf, editableOf, placeOf, stateOf, wholeStateOf } from './store.js';
 
 /**
@@ -31,7 +32,8 @@ import { cardBody, cardStore, detailOf, editableOf, placeOf, stateOf, wholeState
  */
 export function createCardsRouter({ db }) {
   const router = express.Router({ mergeParams: true });
-  const { q, bottomOf, placeBetween } = cardStore(db);
+  const store = cardStore(db);
+  const { q, bottomOf } = store;
 
   router.get('/', (req, res) => {
     const limit = Math.min(Math.max(1, Number.parseInt(req.query.limit, 10) || MAX_CARDS), MAX_CARDS);
@@ -164,10 +166,7 @@ export function createCardsRouter({ db }) {
     res.json(withRebalanced({ card: cardBody(outcome.card) }, outcome.rebalanced));
   });
 
-  // Drag and drop, and keyboard moves. `index` is where the card goes among the lane's OTHER live cards (0 = top);
-  // `afterId`, when it names a live card in that lane, wins over it (the card the mover saw just above the gap: it
-  // keeps their intent if the lane changed under them). Null afterId means the top. Dropping a card back in its own
-  // place changes and logs nothing ({ moved: false }).
+  // Drag and drop, and keyboard moves (cards/move.js).
   router.post('/:id/move', (req, res) => {
     const body = req.body ?? {};
     const id = cardIdOf(req, res);
@@ -183,31 +182,9 @@ export function createCardsRouter({ db }) {
     }
     const boardId = req.board.id;
 
-    const outcome = db().transaction(() => {
-      const card = q.byId(boardId, id);
-      if (!card || card.deleted_at) return { gone: true };
-      const others = q.laneRows(boardId, lane.lane).filter((r) => r.id !== id);
-      let index = Math.min(body.index, others.length);
-      if (afterId === null) index = 0;
-      else if (afterId !== undefined) {
-        const at = others.findIndex((r) => r.id === afterId);
-        if (at !== -1) index = at + 1;
-      }
-      const from = q.indexOf(card);
-      if (card.lane === lane.lane && from === index) return { card, moved: false };
-
-      const before = placeOf(stateOf(card, from));
-      const place = placeBetween(boardId, lane.lane, others, index);
-      q.update(boardId, id, { ...editableOf(card), lane: lane.lane, position: place.position });
-      const saved = q.byId(boardId, id);
-      appendEvent(db(), {
-        boardId,
-        type: CARD_MOVED,
-        actor: body.actor,
-        payload: { cardId: id, before, after: placeOf(stateOf(saved, index)) },
-      });
-      return { card: saved, moved: true, rebalanced: place.rebalanced };
-    }).immediate();
+    const outcome = db()
+      .transaction(() => moveCard(db(), store, { boardId, id, lane: lane.lane, index: body.index, afterId, actor: body.actor }))
+      .immediate();
     if (outcome.gone) return gone(res);
     res.json(withRebalanced({ card: cardBody(outcome.card), moved: outcome.moved }, outcome.rebalanced));
   });
