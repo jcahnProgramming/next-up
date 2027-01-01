@@ -1,7 +1,8 @@
 import express from 'express';
-import { checkGoLive, checkServerInfo } from '../core/cardDetail.js';
+import { checkGoLive, checkServerInfo, dateParts } from '../core/cardDetail.js';
 import { MAX_CARDS, cardLimitMessage, checkLane, checkLogo, checkTitle } from '../core/cardRules.js';
 import { appendEvent, latestEventId } from '../core/events.js';
+import { isKey } from '../core/positions.js';
 import { createPlayersRouter } from '../players/routes.js';
 import { CARD_CREATED, CARD_DELETED, CARD_DETAIL_EDITED, CARD_EDITED, CARD_MOVED } from './events.js';
 import { moveCard } from './move.js';
@@ -11,12 +12,13 @@ import { cardBody, cardStore, detailOf, editableOf, placeOf, stateOf, wholeState
  * /api/boards/:code/cards. Mounted by boards/routes.js AFTER requireAccess, so a password board without access never
  * reaches here: every method and path answers only { status: 'locked', code }.
  *
- *   GET    /             a page of the board's live cards, in lane order: { cards, next, limit, head }   ?limit=&after=
+ *   GET    /             a page of the board's live cards, as they show (core/laneOrder.js): { cards, next, limit, head }   ?limit=&after=
  *                        head: the board's newest event id as of this read, where its live stream picks up
- *   POST   /             add { title, logo?, lane, goLive?, serverInfo?, actor? } to the bottom of the lane → 201 { card }
+ *   POST   /             add { title, logo?, lane, goLive?, serverInfo?, actor? } to the bottom of the lane (Played: its date's place) → 201 { card }
  *   PATCH  /:id          edit { version, title?, logo?, lane?, goLive?, serverInfo?, actor? } → { card }; a new lane
- *                        puts it at the bottom
- *   POST   /:id/move     place it { lane, index, afterId?, actor? } → { card, moved }
+ *                        puts it at the bottom (Played: its date's place)
+ *   POST   /:id/move     place it { lane, index, afterId?, actor? } → { card, moved }; Played keeps date order, whatever
+ *                        index says
  *   DELETE /:id          tombstone { version, actor? } → { card } (the card as it was)
  *   …      /:id/players  its sign-ups (players/routes.js)
  *
@@ -47,7 +49,7 @@ export function createCardsRouter({ db }) {
     const last = page[page.length - 1];
     res.json({
       cards: page.map(cardBody),
-      next: rows.length > limit ? `${last.lane}~${last.position}~${last.id}` : null,
+      next: rows.length > limit ? cursorOf(last) : null,
       limit: MAX_CARDS,
       head,
     });
@@ -79,7 +81,7 @@ export function createCardsRouter({ db }) {
         serverInfo: serverInfo.serverInfo,
       });
       const card = q.byId(boardId, id);
-      appendEvent(db(), { boardId, type: CARD_CREATED, actor: body.actor, payload: { cardId: id, card: wholeStateOf(card, place.index) } });
+      appendEvent(db(), { boardId, type: CARD_CREATED, actor: body.actor, payload: { cardId: id, card: wholeStateOf(card, q.indexOf(card)) } });
       return { card, rebalanced: place.rebalanced };
     }).immediate();
     if (outcome === 'full') return cardLimit(res);
@@ -138,9 +140,10 @@ export function createCardsRouter({ db }) {
       q.update(boardId, id, next);
       const saved = q.byId(boardId, id);
       // The name or logo is an edit, the go-live date and server info a detail edit, and the lane a move, each
-      // logged as itself (cards/events.js).
+      // logged as itself (cards/events.js). In Played a new name can change its place among the same date's cards.
+      const index = q.indexOf(saved);
       if (edited) {
-        const after = { ...before, title: saved.title, logo: saved.logo };
+        const after = { ...before, index: moved ? before.index : index, title: saved.title, logo: saved.logo };
         appendEvent(db(), { boardId, type: CARD_EDITED, actor: body.actor, payload: { cardId: id, before, after } });
       }
       if (detailed) {
@@ -156,7 +159,7 @@ export function createCardsRouter({ db }) {
           boardId,
           type: CARD_MOVED,
           actor: body.actor,
-          payload: { cardId: id, before: placeOf(before), after: placeOf(stateOf(saved, place.index)) },
+          payload: { cardId: id, before: placeOf(before), after: placeOf(stateOf(saved, index)) },
         });
       }
       return { card: saved, rebalanced: place?.rebalanced ?? false };
@@ -236,10 +239,20 @@ function versionOf(body, res) {
   return v;
 }
 
+// A page's cursor is its last card's place as it was: what the order rule compares (core/laneOrder.js).
+const cursorOf = (c) => Buffer.from(JSON.stringify([c.lane, c.position, c.id, c.go_live, c.title])).toString('base64url');
+
+/** null (none sent), false (not a cursor), or the card it marks. */
 function parseCursor(raw) {
   if (raw === undefined) return null;
-  const m = /^(up_next|now_playing|played)~([0-9A-Za-z]{1,64})~(\d{1,15})$/.exec(String(raw));
-  return m ? { lane: m[1], position: m[2], id: Number(m[3]) } : false;
+  try {
+    const [lane, position, id, goLive, title] = JSON.parse(Buffer.from(String(raw), 'base64url').toString());
+    const ok =
+      checkLane(lane).ok && isKey(position) && Number.isSafeInteger(id) && typeof title === 'string' && (goLive === null || dateParts(goLive) !== null);
+    return ok ? { lane, position, id, go_live: goLive, title } : false;
+  } catch {
+    return false;
+  }
 }
 
 function invalid(res, field, error) {

@@ -29,6 +29,12 @@ body {
   border: 0;
 }
 
+/* A page's heading takes focus when it opens, for screen readers. It shows the ring only to someone using the keyboard
+   (chrome/inputMode.js); nothing else's ring is touched. */
+:root:not([data-keyboard]) :is(h1, h2, h3):focus-visible {
+  box-shadow: none;
+}
+
 /* Display type: follows the theme (mono + uppercase in Cyberpunk, heavier in Pastel). */
 .display {
   margin: 0;

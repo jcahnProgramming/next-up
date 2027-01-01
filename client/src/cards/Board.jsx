@@ -5,9 +5,10 @@ import { useTopbar } from '../chrome/topbar.jsx';
 import { usePhone } from '../chrome/usePhone.js';
 import { useAskName } from '../prefs/NamePrompt.jsx';
 import { LANES, MAX_CARDS, laneName } from '../../../server/core/cardRules.js';
+import { fixedOrderMessage, isDated, sortLane } from '../../../server/core/laneOrder.js';
 import { keyBetween, tooLong } from '../../../server/core/positions.js';
 import { addCard, deleteCard, editCard, loadCards, moveCard } from './api.js';
-import { CardPill } from './Card.jsx';
+import { CardPill, LaneNote } from './Card.jsx';
 import { CardEditor, CardPanel, ConfirmDelete } from './CardSheets.jsx';
 import { HistoryPanel } from '../history/HistoryPanel.jsx';
 import { DeletingBanner, RestoreBoard, withDeadline } from '../boards/Deletion.jsx';
@@ -35,7 +36,9 @@ import './board.css';
  * the countdown ends, or the stream says the board is gone, onGone() has the page look the code up again.
  *
  * Cards move by drag and drop, long-press on a phone, or the keyboard (useCardDrag.js); every step is announced in
- * a live region. A drop shows the card in its new place at once and puts it back if the server refuses.
+ * a live region. A drop shows the card in its new place at once and puts it back if the server refuses. Played keeps
+ * itself in date order (server/core/laneOrder.js): a card changes place there when its date does, for everyone, and
+ * one this person moves in with no date gets an offer, just under it, to add the date it was played.
  *
  * History (`history`, opened from the top bar or a card's panel; history/HistoryPanel.jsx) lists the board's changes
  * and restores them; after a restore the board reloads, since a restore can move, bring back or change any card.
@@ -60,6 +63,7 @@ export function Board({ board, onLocked, onGone, history, onHistory, onLive }) {
   // While the board is being deleted: { scheduledAt, purgeAt, leftMs, deadline } (boards/Deletion.jsx), else null.
   const [deletion, setDeletion] = useState(() => withDeadline(board.deletion));
   const [restoring, setRestoring] = useState(false);
+  const [undated, setUndated] = useState(null); // the card just moved to Played with no date: offer to add one
   // The board as the server says it is now (a live change, the stream catching up, a refused change): only a
   // different deletion (or none) replaces the countdown, so it doesn't jitter with each message's latency.
   const boardNow = useCallback((b) => {
@@ -127,8 +131,7 @@ export function Board({ board, onLocked, onGone, history, onHistory, onLive }) {
   const lanes = useMemo(() => {
     const by = Object.fromEntries(LANES.map((l) => [l.id, []]));
     for (const c of data?.cards ?? []) by[c.lane]?.push(c);
-    for (const list of Object.values(by)) list.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.id - b.id));
-    return by;
+    return Object.fromEntries(Object.entries(by).map(([id, list]) => [id, sortLane(id, list)]));
   }, [data]);
 
   const cardById = (id) => data?.cards.find((c) => c.id === id) ?? null;
@@ -255,6 +258,13 @@ export function Board({ board, onLocked, onGone, history, onHistory, onLive }) {
     return r;
   };
 
+  // A card this person moved to Played: with no date, offer to add the one it was played on.
+  const offerDate = (card) => {
+    if (!isDated(card.lane) || card.goLive) return;
+    setUndated(card.id);
+    setHeard((h) => ({ text: `${card.title} has no date. After it on the board you can add the date it was played.`, n: h.n + 1 }));
+  };
+
   const save = async (mode, card, values) => {
     if (mode === 'add') {
       if (!(await askName(`add ${values.title} to ${laneName(values.lane)}`))) return { kind: 'cancelled' };
@@ -273,8 +283,11 @@ export function Board({ board, onLocked, onGone, history, onHistory, onLive }) {
     const r = common(await editCard(code, card, values));
     if (r.kind === 'ok') {
       upsert(r.card);
-      setSheet({ mode: 'view', id: r.card.id });
-      if (r.card.lane !== card.lane) toast(`Moved ${r.card.title} to ${laneName(r.card.lane)}`);
+      setSheet(latest.current.sheet?.dating ? null : { mode: 'view', id: r.card.id });
+      if (r.card.lane !== card.lane) {
+        toast(`Moved ${r.card.title} to ${laneName(r.card.lane)}`);
+        offerDate(r.card);
+      }
     } else if (r.kind === 'conflict') {
       upsert(r.card);
     } else if (r.kind === 'gone') {
@@ -299,11 +312,13 @@ export function Board({ board, onLocked, onGone, history, onHistory, onLive }) {
   };
 
   // A drop (useCardDrag): the card shows in its new place straight away; the server writes that one card's lane and
-  // position, and if it refuses, the card goes back. `to.index` counts the lane's other cards, as the server does.
+  // position, and if it refuses, the card goes back. `to.index` counts the lane's other cards, as the server does; in
+  // Played it's only where the card will show, and its key goes after the others'.
   const move = async (card, to) => {
     const others = lanes[to.lane].filter((c) => c.id !== card.id);
     const above = others[to.index - 1] ?? null;
-    const guess = keyGuess(above?.position ?? null, others[to.index]?.position ?? null);
+    const lastKey = others.reduce((k, c) => (k === null || c.position > k ? c.position : k), null);
+    const guess = isDated(to.lane) ? keyGuess(lastKey, null) : keyGuess(above?.position ?? null, others[to.index]?.position ?? null);
     if (guess) upsert({ ...card, lane: to.lane, position: guess });
     const undo = () => upsert(card);
     if (!(await askName(`move ${card.title}`))) return undo();
@@ -313,6 +328,7 @@ export function Board({ board, onLocked, onGone, history, onHistory, onLive }) {
     moving.current.delete(card.id);
     if (r.kind === 'ok') {
       upsert(r.card);
+      offerDate(r.card);
       if (r.rebalanced) reload(); // other cards' keys changed on the server
     } else if (r.kind === 'gone') {
       drop(card.id);
@@ -324,7 +340,7 @@ export function Board({ board, onLocked, onGone, history, onHistory, onLive }) {
     return undefined;
   };
 
-  const dnd = useCardDrag({ enabled: load.kind === 'ready' && !paused && !sheet && !history, lanes, rootRef: lanesRef, onDrop: move, announce });
+  const dnd = useCardDrag({ enabled: load.kind === 'ready' && !paused && !sheet && !history, lanes, rootRef: lanesRef, onDrop: move, onFixed: () => toast(fixedOrderMessage, 'info'), announce });
   const drag = dnd.drag;
   latest.current = { data, sheet, drag, cancelDrag: dnd.cancel };
 
@@ -413,6 +429,16 @@ export function Board({ board, onLocked, onGone, history, onHistory, onLive }) {
             phone={phone}
             describedBy={paused ? undefined : hintId}
             flashes={flashes}
+            undated={paused ? null : undated}
+            onDate={(card) => {
+              // The offer goes once there's a date, so the card is what focus comes back to.
+              lanesRef.current?.querySelector(`[data-card-id="${card.id}"]`)?.focus({ preventScroll: true });
+              setSheet({ mode: 'edit', id: card.id, focus: 'goLive', dating: true });
+            }}
+            onSkipDate={(card) => {
+              setUndated(null);
+              lanesRef.current?.querySelector(`[data-card-id="${card.id}"]`)?.focus({ preventScroll: true });
+            }}
           />
         ))}
       </div>
@@ -558,7 +584,7 @@ const withoutDeleted = ({ deleted, ...card }) => card; // eslint-disable-line no
  * be (--shift), the list grows or shrinks by --extra pitches, and the slot is drawn absolutely at --at. On drop the
  * real order changes and the shifts drop to zero in the same frame, so nothing jumps.
  */
-function Lane({ lane, cards, boardEmpty, canAdd, onAdd, onOpen, dnd, drag, phone, describedBy, flashes }) {
+function Lane({ lane, cards, boardEmpty, canAdd, onAdd, onOpen, dnd, drag, phone, describedBy, flashes, undated, onDate, onSkipDate }) {
   const headId = `lane-${lane.id}`;
   const n = cards.length;
   const isSource = Boolean(drag && cards.some((c) => c.id === drag.id));
@@ -570,6 +596,7 @@ function Lane({ lane, cards, boardEmpty, canAdd, onAdd, onOpen, dnd, drag, phone
     return (isTarget && i >= drag.to.index ? i + 1 : i) - at;
   };
   // On a phone the header says what the drop will do (Board-Phone 3 and 4): "3 → 4", "4 + 1 moving", "Drop here".
+  const offer = undated && !drag && isDated(lane.id) ? cards.find((c) => c.id === undated && !c.goLive) : null;
   const moving = drag && phone && drag.from.lane !== drag.to.lane;
   const count = moving && isTarget ? `${n} → ${n + 1}` : moving && isSource ? `${n - 1} + 1 moving` : n;
   return (
@@ -586,7 +613,7 @@ function Lane({ lane, cards, boardEmpty, canAdd, onAdd, onOpen, dnd, drag, phone
         <span className="lane-n" aria-label={n === 1 ? '1 game' : `${n} games`}>
           {count}
         </span>
-        {isTarget && phone && <span className="lane-drop-here" aria-hidden="true">Drop here</span>}
+        {isTarget && phone ? <span className="lane-drop-here" aria-hidden="true">Drop here</span> : <LaneNote lane={lane.id} count={n} />}
         <button
           type="button"
           className="icon-btn lane-add-btn"
@@ -641,7 +668,27 @@ function Lane({ lane, cards, boardEmpty, canAdd, onAdd, onOpen, dnd, drag, phone
           {isTarget && <li className="card-slot is-placed" data-slot aria-hidden="true" style={{ '--at': drag.to.index }} />}
         </ol>
       )}
+      {offer && <DateOffer key={offer.id} card={offer} onAdd={() => onDate(offer)} onSkip={() => onSkipDate(offer)} />}
     </section>
+  );
+}
+
+// Under a card just moved to Played with no date (which puts it last, so this is right below it). Skipping is one press,
+// and it never comes back for that move.
+function DateOffer({ card, onAdd, onSkip }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <div className="date-offer" ref={ref} role="group" aria-label={`${card.title} has no date`}>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={onAdd}>
+        Add the date it was played
+      </button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={onSkip}>
+        Skip
+      </button>
+    </div>
   );
 }
 
@@ -651,7 +698,7 @@ function DragHint({ drag, card }) {
   return (
     <div className="drag-hint" aria-hidden="true">
       <span className="toast glass-2">
-        {same || !card ? 'Drag to any lane. Release to drop.' : `Release to move ${card.title} to ${laneName(drag.to.lane)}, ${ordinal(drag.to.index + 1)}`}
+        {same && card && isDated(drag.to.lane) ? `${laneName(drag.to.lane)} sorts by date. Drag to another lane.` : same || !card ? 'Drag to any lane. Release to drop.' : `Release to move ${card.title} to ${laneName(drag.to.lane)}, ${ordinal(drag.to.index + 1)}`}
       </span>
     </div>
   );

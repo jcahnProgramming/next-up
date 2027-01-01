@@ -1,6 +1,26 @@
 {
   "releases": [
     {
+      "version": "1.1.2",
+      "date": "2026-12-31",
+      "title": "Played is in date order",
+      "sections": {
+        "New": [
+          "Played is now a history: its games are always in order of their date, newest first. Games on the same date go by name, and games with no date sit at the bottom. Change a date and the card moves at once, for everyone watching.",
+          "Move a game to Played and it goes to its date’s place, shown while you’re still holding it. If it has no date, you’re offered “Add the date it was played”, or you can skip it."
+        ],
+        "Improved": [
+          "Cards can’t be reordered by hand inside Played any more; if you try, the board says why. Up Next and Now Playing keep the order you put them in, as before.",
+          "The shared page, app keys and the MCP tools give the same order as the board. An app that moves a card to Played is told where it landed.",
+          "A card’s panel leaves the year out of this year’s dates, as the cards do, and a page left open over New Year starts showing the old year by itself."
+        ],
+        "Fixed": [
+          "Long names, like “Modded Minecraft (Pack TBD)”, no longer run into the game’s logo: they take a second line instead. Hover over a card or open it to see all of a very long name.",
+          "Opening a shared page, or any other page, no longer draws a bright outline round its title unless you’re using the keyboard."
+        ]
+      }
+    },
+    {
       "version": "1.1.1",
       "date": "2026-12-31",
       "title": "Password boards ask for their password once more",

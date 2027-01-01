@@ -249,6 +249,9 @@
   flex: none;
   color: var(--success-text);
 }
+.toast-info > svg {
+  color: var(--text-2);
+}
 .toast-error > svg {
   color: var(--error-text);
 }

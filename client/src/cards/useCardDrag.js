@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LANES, laneName } from '../../../server/core/cardRules.js';
+import { isDated, landingIndex } from '../../../server/core/laneOrder.js';
 
 /**
  * Moving cards: drag and drop with a mouse or pen, long-press and drag on a touch screen, and Space / arrows / Space
  * from the keyboard (design/v1 Card-States, Board-Desktop, Board-Phone). Native pointer events, no library.
  *
- *   const dnd = useCardDrag({ enabled, lanes, rootRef, onDrop, announce });
+ *   const dnd = useCardDrag({ enabled, lanes, rootRef, onDrop, onFixed, announce });
  *   dnd.drag      null, or { id, mode: 'pointer' | 'keyboard', touch, from, to, scrolling }; from / to are
  *                 { lane, index }, index counted among the lane's OTHER cards (0 = top)
  *   dnd.settling  true for the frame after a drop, while the lanes take their new order without animating
  *   dnd.onPointerDown(e, card) / dnd.onKeyDown(e, card) → true if it handled the key
  *   dnd.cancel()  ends a drag as Escape would (live sync: someone else deleted the card being held)
+ *
+ * Played keeps itself in date order (core/laneOrder.js). A card held over it goes to its date's place, wherever in the
+ * lane the pointer is, and its own cards stay where they are: dropping one elsewhere in the lane, or pressing Up or
+ * Down there, calls onFixed() so the board can say why.
  *
  * CLAUDE.md "Bugs that cost us": the dragged node never moves in the DOM during a drag. The board draws the drag
  * from `drag` with transforms only (neighbours slide by whole card pitches, the slot is absolutely placed), the
@@ -29,11 +34,11 @@ const MOUSE_SLOP = 5;
 const MAX_SCROLL = 20; // px per frame, at the very edge
 const WATCHDOG_MS = 500;
 
-export function useCardDrag({ enabled, lanes, rootRef, onDrop, announce }) {
+export function useCardDrag({ enabled, lanes, rootRef, onDrop, onFixed, announce }) {
   const [drag, setDrag] = useState(null);
   const [settling, setSettling] = useState(false);
   const latest = useRef(null);
-  latest.current = { enabled, lanes, onDrop, announce };
+  latest.current = { enabled, lanes, onDrop, onFixed, announce };
   const session = useRef(null);
   const flip = useRef(null);
 
@@ -46,6 +51,16 @@ export function useCardDrag({ enabled, lanes, rootRef, onDrop, announce }) {
     return null;
   };
   const where = (to, id) => `${laneName(to.lane)}, position ${to.index + 1} of ${othersIn(to.lane, id).length + 1}`;
+  // Where the card is about to go, and why there when the lane decides.
+  const heading = (s, to) => {
+    const why = !isDated(to.lane) || to.lane === s.from.lane ? '' : s.card.goLive ? ', by its date' : ', last because it has no date';
+    return `${where(to, s.card.id)}${why}`;
+  };
+  // The place meant by `index` in `lane`, which Played decides for itself.
+  const aim = (s, lane, index) => {
+    if (!isDated(lane)) return { lane, index };
+    return lane === s.from.lane ? s.from : { lane, index: landingIndex(lane, s.card, othersIn(lane, s.card.id)) };
+  };
 
   // ---- ending: the one way out ----
   const end = useCallback((s, how) => {
@@ -80,6 +95,7 @@ export function useCardDrag({ enabled, lanes, rootRef, onDrop, announce }) {
       }
       setDrag(null);
       say(how === 'drop' ? `Dropped ${card.title} back where it was. ${where(from, card.id)}.` : `Cancelled. ${card.title} is back in ${where(from, card.id)}.`);
+      if (how === 'drop' && s.tried) latest.current.onFixed();
       return;
     }
     // Moved: remember where the card is on screen, let the board re-order for real (without animating the
@@ -87,7 +103,7 @@ export function useCardDrag({ enabled, lanes, rootRef, onDrop, announce }) {
     flip.current = { id: card.id, rect: li.getBoundingClientRect(), focus: s.mode === 'keyboard' };
     li.style.transition = '';
     li.style.transform = '';
-    say(`Dropped ${card.title}. ${where(to, card.id)}.`);
+    say(`Dropped ${card.title}. ${heading(s, to)}.`);
     setSettling(true);
     setDrag(null);
     latest.current.onDrop(card, to, s.mode);
@@ -127,7 +143,7 @@ export function useCardDrag({ enabled, lanes, rootRef, onDrop, announce }) {
     if (to.lane === s.to.lane && to.index === s.to.index) return;
     s.to = to;
     setDrag((d) => (d ? { ...d, to } : d));
-    if (s.mode === 'keyboard') latest.current.announce(`${where(to, s.card.id)}.`);
+    if (s.mode === 'keyboard') latest.current.announce(`${heading(s, to)}.`);
   };
 
   // ---- pointer ----
@@ -144,11 +160,14 @@ export function useCardDrag({ enabled, lanes, rootRef, onDrop, announce }) {
     const lane = best.el.dataset.dropLane;
     const n = othersIn(lane, s.card.id).length;
     const list = best.el.querySelector('[data-lane-list]');
-    if (!list || n === 0) return { lane, index: 0 };
+    s.tried = false;
+    if (!list || n === 0) return aim(s, lane, 0);
     // The slot goes where the card's top edge is nearest a card boundary. Positions are the undisturbed list's:
     // `top + i × pitch` for the i-th other card, which is how the board draws them during a drag.
     const top = list.getBoundingClientRect().top;
-    return { lane, index: Math.max(0, Math.min(n, Math.round((s.y - s.offY - top) / s.pitch))) };
+    const index = Math.max(0, Math.min(n, Math.round((s.y - s.offY - top) / s.pitch)));
+    s.tried = isDated(lane) && lane === s.from.lane && index !== s.from.index; // they're trying to reorder Played
+    return aim(s, lane, index);
   };
 
   const scrollSpeed = (y) => {
@@ -313,17 +332,19 @@ export function useCardDrag({ enabled, lanes, rootRef, onDrop, announce }) {
       const stuck = (why) => latest.current.announce(`${where(s.to, card.id)}. ${why}`);
       switch (e.key) {
         case 'ArrowUp':
-          if (s.to.index === 0) stuck('That’s the top of the lane.');
+          if (isDated(s.to.lane)) latest.current.onFixed();
+          else if (s.to.index === 0) stuck('That’s the top of the lane.');
           else retarget(s, { lane: s.to.lane, index: s.to.index - 1 });
           break;
         case 'ArrowDown':
-          if (s.to.index >= count(s.to.lane)) stuck('That’s the bottom of the lane.');
+          if (isDated(s.to.lane)) latest.current.onFixed();
+          else if (s.to.index >= count(s.to.lane)) stuck('That’s the bottom of the lane.');
           else retarget(s, { lane: s.to.lane, index: s.to.index + 1 });
           break;
         case 'ArrowLeft':
         case 'ArrowRight': {
           const next = LANES[lane + (e.key === 'ArrowLeft' ? -1 : 1)];
-          if (next) retarget(s, { lane: next.id, index: Math.min(count(next.id), s.to.index) });
+          if (next) retarget(s, aim(s, next.id, Math.min(count(next.id), s.to.index)));
           else stuck(e.key === 'ArrowLeft' ? 'That’s the first lane.' : 'That’s the last lane.');
           break;
         }

@@ -13,7 +13,9 @@ import { keyStore } from './store.js';
  *
  *   GET  /board             the board: keyView (share/view.js), the shared page's fields plus each card's id and position
  *   POST /cards/:id/move    { lane, position, requestId? } → { moved, repeated, card }     "Read and move cards" keys only
- *                           position: 1 is the top of the lane; past the end is the bottom
+ *                           position: 1 is the top of the lane; past the end is the bottom.
+ *                           Played keeps itself in date order, newest first, so there the position isn't used: the card
+ *                           goes to its date's place (the answer says where), and one already there doesn't move
  *
  * A move goes through the same code as a drag (cards/move.js): logged as card.moved under the key's name, restorable.
  * With a requestId (1–64 letters, digits and . _ : -), sending the same move again never moves the card again: it

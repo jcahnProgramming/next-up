@@ -40,7 +40,7 @@ export default {
   title: 'Get a card on a Next Up board',
   description:
     'Reads one card on a Next Up board in full: title, logo id (null when none), lane, position in the lane (1 = ' +
-    'top), go-live date (YYYY-MM-DD, or null), server info (plain text exactly as typed, "" when not set), the ' +
+    'top; Played is in go-live date order, newest first), go-live date (YYYY-MM-DD, or null), server info (plain text exactly as typed, "" when not set), the ' +
     'players signed up in sign-up order, and when the card was created and last edited (signing players up doesn’t ' +
     'count as an edit). `card` is the card’s id from get_board, or its exact title (case doesn’t matter). If a title ' +
     'fits more than one card, the answer is {"status":"ambiguous","choices":[…]}: ask again with one of their ids. ' +

@@ -174,8 +174,8 @@ describe('get_card', () => {
     assert.deepEqual(answer, {
       status: 'ambiguous',
       choices: [
-        { id: ids.twinB, title: 'RUST', lane: 'Played', position: 1 },
         { id: ids.twinA, title: 'Rust', lane: 'Up Next', position: 1 },
+        { id: ids.twinB, title: 'RUST', lane: 'Played', position: 1 },
       ],
     });
   });

@@ -407,18 +407,19 @@ describe('Restore edge cases, each refused or explained plainly', () => {
   });
 
   test('a move back into a lane that has changed: as close as the lane allows, and the confirmation says so', async () => {
-    const a = await api.add('Ark', 'played');
-    const r = await api.add('Rust', 'played');
-    const t = await api.add('Terraria', 'played');
-    await api.move(t, 'now_playing', 0); // Terraria was 3rd in Played
+    const api = on(app, 'pnc-changed', (await board(app, 'pnc-changed')).cookie);
+    const a = await api.add('Ark', 'up_next');
+    const r = await api.add('Rust', 'up_next');
+    const t = await api.add('Terraria', 'up_next');
+    await api.move(t, 'now_playing', 0); // Terraria was 3rd in Up Next
     const move = await api.latest('card.moved');
-    await api.move(r, 'up_next', 0); // Played is now just Ark
+    await api.move(r, 'now_playing', 0); // Up Next is now just Ark
     const p = await api.preview(move.id);
     assert.equal(p.status, 200);
     assert.deepEqual(p.body.preview.rows[1].after, { kind: 'place', value: { index: 1, of: 2 } });
-    assert.deepEqual(p.body.preview.notes, ['Played has changed since, so Terraria goes 2nd, as close to where it was as the lane allows.']);
+    assert.deepEqual(p.body.preview.notes, ['Up Next has changed since, so Terraria goes 2nd, as close to where it was as the lane allows.']);
     assert.equal((await api.restore(move.id)).status, 200);
-    assert.deepEqual(await api.lane('played'), ['Ark', 'Terraria']);
+    assert.deepEqual(await api.lane('up_next'), ['Ark', 'Terraria']);
     assert.ok(a);
   });
 

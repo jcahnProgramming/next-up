@@ -1,4 +1,5 @@
-import { MAX_CARDS } from '../core/cardRules.js';
+import { LANE_IDS, MAX_CARDS } from '../core/cardRules.js';
+import { indexIn, isDated, orderOf, sortLane } from '../core/laneOrder.js';
 import { keyAfter, keyBetween, spreadKeys, tooLong } from '../core/positions.js';
 
 /**
@@ -7,14 +8,18 @@ import { keyAfter, keyBetween, spreadKeys, tooLong } from '../core/positions.js'
  *
  * Every placement writes only the card it places, unless the lane's keys hit their length cap: then that one lane
  * is rebalanced first (`rebalanced: true`: other cards' keys changed). Call the writers inside a write transaction.
+ *
+ * Keys are the order people chose; the order a lane SHOWS is core/laneOrder.js, which for Played goes by date. So
+ * anything about keys here works in key order (laneRows, laneIds), and anything that says where a card is (page,
+ * indexOf) goes by the rule.
  */
 export function cardStore(db) {
   const q = queries(db);
 
-  // The bottom of a lane: a key after its last live card, and the index the card will have.
+  // The bottom of a lane: a key after its last live card. In Played the card then shows wherever its date puts it
+  // (last, with no date), so ask indexOf for its place once it's written.
   function bottomOf(boardId, lane) {
     const last = q.lastPosition(boardId, lane);
-    const index = q.laneCount(boardId, lane);
     let position = keyAfter(last);
     let rebalanced = false;
     if (tooLong(position)) {
@@ -22,7 +27,7 @@ export function cardStore(db) {
       position = keyAfter(q.lastPosition(boardId, lane));
       rebalanced = true;
     }
-    return { position, index, rebalanced };
+    return { position, rebalanced };
   }
 
   // A key for a card going in at `index` among `others` (the lane's other live cards, in order), written by the
@@ -49,12 +54,19 @@ export function cardStore(db) {
    * Where a card would go back to a place it once had ({ lane, position, index }), as close as the lane now allows.
    * Reads only. If its old key still falls at its old index among the lane's other cards, it goes back on that key
    * exactly; otherwise at its old index, or the bottom if the lane is shorter now.
+   * In Played the date decides the index, and the old key only matters with no date: it goes back among the undated
+   * where it was, or last if its key has been taken.
    *   → { lane, index, of (the lane's size with the card in it), exact (back at its old index), key (reusable or null) }
    */
   function placeNear(boardId, cardId, place) {
     const others = q.laneRows(boardId, place.lane).filter((r) => r.id !== cardId);
     const byKey = others.filter((r) => r.position < place.position).length;
     const keyFree = !others.some((r) => r.position === place.position);
+    if (isDated(place.lane)) {
+      const card = { ...q.byId(boardId, cardId), position: keyFree ? place.position : '\uffff' };
+      const index = indexIn(place.lane, card, others);
+      return { lane: place.lane, index, of: others.length + 1, exact: index === place.index, key: keyFree ? place.position : null, others };
+    }
     const index = byKey === place.index ? byKey : Math.min(place.index, others.length);
     return {
       lane: place.lane,
@@ -69,6 +81,7 @@ export function cardStore(db) {
   /** Writes a placeNear() answer's key: the old key when it still fits, else a new one in that gap. */
   function claim(boardId, near) {
     if (near.key) return { position: near.key, rebalanced: false };
+    if (isDated(near.lane)) return bottomOf(boardId, near.lane);
     return placeBetween(boardId, near.lane, near.others, near.index);
   }
 
@@ -127,15 +140,28 @@ function queries(db) {
   const COLS = `id, board_id, lane, position, title, logo, go_live, server_info, version, created_at, updated_at, deleted_at,
     (SELECT COUNT(*) FROM players p WHERE p.card_id = cards.id AND p.deleted_at IS NULL) AS player_count`;
   const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+  // Every live card on the board: one more than a board holds, so a board that somehow did hold more would show it.
+  const live = (boardId) =>
+    st(`SELECT ${COLS} FROM cards WHERE board_id = ? AND deleted_at IS NULL ORDER BY lane, position, id LIMIT ${MAX_CARDS + 1}`).all(boardId);
+  const laneRows = (boardId, lane) =>
+    st(
+      `SELECT id, position, title, go_live FROM cards WHERE board_id = ? AND lane = ? AND deleted_at IS NULL
+       ORDER BY position, id LIMIT ${MAX_CARDS}`,
+    ).all(boardId, lane);
   return {
     byId: (boardId, id) => st(`SELECT ${COLS} FROM cards WHERE board_id = ? AND id = ? LIMIT 1`).get(boardId, id) ?? null,
-    page: (boardId, after, limit) =>
-      after
-        ? st(
-            `SELECT ${COLS} FROM cards WHERE board_id = ? AND deleted_at IS NULL AND (lane, position, id) > (?, ?, ?)
-             ORDER BY lane, position, id LIMIT ?`,
-          ).all(boardId, after.lane, after.position, after.id, limit)
-        : st(`SELECT ${COLS} FROM cards WHERE board_id = ? AND deleted_at IS NULL ORDER BY lane, position, id LIMIT ?`).all(boardId, limit),
+    // The board's cards as they show, lane by lane (core/laneOrder.js): up to `limit`, after the card `after` (its
+    // lane, title, go_live, position and id as it was, so a card changed or deleted since still marks its place).
+    page: (boardId, after, limit) => {
+      const rows = live(boardId);
+      const from = after ? LANE_IDS.indexOf(after.lane) : 0;
+      return LANE_IDS.slice(from)
+        .flatMap((lane) => {
+          const cards = sortLane(lane, rows.filter((r) => r.lane === lane));
+          return lane === after?.lane ? cards.filter((r) => orderOf(lane)(r, after) > 0) : cards;
+        })
+        .slice(0, limit);
+    },
     liveCount: (boardId) => st('SELECT COUNT(*) FROM cards WHERE board_id = ? AND deleted_at IS NULL').pluck().get(boardId),
     laneCount: (boardId, lane) =>
       st('SELECT COUNT(*) FROM cards WHERE board_id = ? AND lane = ? AND deleted_at IS NULL').pluck().get(boardId, lane),
@@ -148,18 +174,10 @@ function queries(db) {
       st(`SELECT id FROM cards WHERE board_id = ? AND lane = ? AND deleted_at IS NULL ORDER BY position, id LIMIT ${MAX_CARDS}`)
         .pluck()
         .all(boardId, lane),
-    laneRows: (boardId, lane) =>
-      st(`SELECT id, position FROM cards WHERE board_id = ? AND lane = ? AND deleted_at IS NULL ORDER BY position, id LIMIT ${MAX_CARDS}`).all(
-        boardId,
-        lane,
-      ),
-    indexOf: (card) =>
-      st(
-        `SELECT COUNT(*) FROM cards WHERE board_id = ? AND lane = ? AND deleted_at IS NULL
-         AND (position < ? OR (position = ? AND id < ?))`,
-      )
-        .pluck()
-        .get(card.board_id, card.lane, card.position, card.position, card.id),
+    // In key order, for placing (each with what the order rule needs); never the order Played shows.
+    laneRows,
+    /** Where the card shows in its lane, 0 = top. */
+    indexOf: (card) => indexIn(card.lane, card, laneRows(card.board_id, card.lane)),
     // Titles for History's lines, a page of ids at a time (never more than the page holds).
     titles: (boardId, ids) =>
       ids.length === 0

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { describe, test } from 'node:test';
-import { addMonths, daysBetween, formatBadge, formatDate, monthGrid, relativeTo } from '../../client/src/cards/dates.js';
+import { addMonths, daysBetween, formatShort, formatDate, monthGrid, relativeTo } from '../../client/src/cards/dates.js';
 import { linkify } from '../../client/src/cards/linkify.js';
 
 // The client's pure helpers for the card panel: plain JS, so node:test runs them as they ship.
@@ -70,8 +70,8 @@ describe('go-live dates (client/src/cards/dates.js)', () => {
     assert.equal(formatDate('2026-10-24', { year: false }), 'Sat 24 Oct');
     assert.equal(formatDate('2028-02-29'), 'Tue 29 Feb 2028');
     assert.equal(formatDate('nope'), '');
-    assert.equal(formatBadge('2026-10-24', '2026-10-15'), 'Sat 24 Oct');
-    assert.equal(formatBadge('2027-01-02', '2026-10-15'), 'Sat 2 Jan 2027', 'another year says which');
+    assert.equal(formatShort('2026-10-24', '2026-10-15'), 'Sat 24 Oct');
+    assert.equal(formatShort('2027-01-02', '2026-10-15'), 'Sat 2 Jan 2027', 'another year says which');
   });
 
   test('relative wording and month arithmetic', () => {
@@ -94,9 +94,9 @@ describe('go-live dates (client/src/cards/dates.js)', () => {
     // Each zone runs in its own process (TZ is read at start-up), formatting the same stored value.
     const zones = ['Pacific/Honolulu', 'America/Los_Angeles', 'UTC', 'Europe/London', 'Asia/Tokyo', 'Pacific/Kiritimati'];
     const script = `
-      import { formatDate, formatBadge } from ${JSON.stringify(new URL('../../client/src/cards/dates.js', import.meta.url).href)};
+      import { formatDate, formatShort } from ${JSON.stringify(new URL('../../client/src/cards/dates.js', import.meta.url).href)};
       const naive = new Date('2026-10-24').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-      console.log(JSON.stringify({ ours: formatDate('2026-10-24'), badge: formatBadge('2026-10-24', '2026-01-01'), naive,
+      console.log(JSON.stringify({ ours: formatDate('2026-10-24'), badge: formatShort('2026-10-24', '2026-01-01'), naive,
         offset: new Date(2026, 9, 24).getTimezoneOffset() }));`;
     const seen = zones.map((tz) => {
       const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, TZ: tz }, encoding: 'utf8' });

@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import '../boards/boards.css';
 import { Countdown } from '../boards/states.jsx';
 import { EMPTY, Skeleton, formatTime } from '../cards/Board.jsx';
-import { CardFace, CardPill } from '../cards/Card.jsx';
+import { CardFace, CardPill, LaneNote } from '../cards/Card.jsx';
 import { GoLive, PlayersIcon } from '../cards/CardDetail.jsx';
 import '../cards/board.css';
 import { CloseIcon, ClockIcon, WarningIcon } from '../chrome/icons.jsx';
@@ -170,6 +170,7 @@ function SharedLane({ lane, onOpen }) {
         <span className="lane-n" aria-label={n === 1 ? '1 game' : `${n} games`}>
           {n}
         </span>
+        <LaneNote lane={lane.id} count={n} />
       </div>
       {n === 0 ? (
         <div className="lane-empty">{EMPTY[lane.id]}</div>

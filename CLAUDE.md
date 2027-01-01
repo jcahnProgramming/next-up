@@ -12,7 +12,8 @@ it has one.
 ## What Next Up is (the agreed spec: complete since 0.9.0, released as 1.0.0 once it was in real use; share links and app keys added in 1.1.0)
 
 - The front page has one box: type a code to open that board, or create it if it doesn't exist.
-- A board has three lanes: **Up Next**, **Now Playing**, **Played**. Cards drag between and within lanes.
+- A board has three lanes: **Up Next**, **Now Playing**, **Played**. Cards drag between and within lanes,
+  except within Played, which keeps itself in date order, newest first.
 - A card is a wide, short rounded pill with a game logo from `logos/` as its background (a solid theme-coloured fill
   with the game name when it has no logo). Clicking it opens a panel with a go-live date, a free-form server info
   field, and a player sign-up list (+ Add Player).
@@ -197,9 +198,25 @@ Rules shared with the client: `server/core/shareRules.js`. Tables, triggers and 
   on its next load). A move still bumps the version, so an edit sheet opened before it gets the conflict. Dropping a
   card where it is writes and logs nothing. Every change of lane or order is `card.moved`, the edit sheet's Lane
   dropdown included; an edit that renames and moves at once logs `card.edited` (lane unchanged) then `card.moved`.
+- **The order a lane shows is one shared rule, `server/core/laneOrder.js`**, used by the board, the shared page, app
+  keys, the MCP tools and every `index` or `position` in an answer or an event. Never sort cards any other way (no
+  `ORDER BY position` for display). Up Next and Now Playing go by stored key. **Played goes by go-live date, newest
+  first; the same date by title (case and accents ignored); no date last, by stored key.** It is worked out, never
+  stored: Played's keys aren't rewritten, and `laneRows` / `laneIds` in `server/cards/store.js` are key order, for
+  placing only.
+  - A card moved to Played gets a key after the lane's last and shows at its date's place; `index`, `afterId` and an
+    app key's `position` don't count there. A move of a card already in Played answers `moved: false` and logs nothing.
+  - During a drag the slot sits at the date's place (`landingIndex`), and the live region says "by its date" or "last
+    because it has no date". Trying to reorder inside Played (pointer, touch or Up / Down) shows `fixedOrderMessage`.
+  - Moving a card there with no date offers "Add the date it was played" under it, or Skip (`DateOffer` in
+    `Board.jsx`): only to the person who moved it, only for that move.
+  - Restoring a move or delete into Played, or a date, puts the card where the rule says now, and the preview says so.
+    A reorder inside Played logged before 1.1.2 can't be restored.
 - **Card details** (rules shared with the client in `server/core/cardDetail.js`): the **go-live date** is a calendar
   date `'YYYY-MM-DD'` (2000–2099) or null, with no time or zone: it is never parsed as an instant
   (`new Date('2026-10-24')` shows the 23rd west of Greenwich); `client/src/cards/dates.js` works on the three numbers.
+  On a card and in its panel a date shows its year only when that isn't the viewer's current year (`formatShort`,
+  `useToday`, which turns over at midnight on a page left open).
   **Server info** is plain text up to 2,000 characters ('' when not set), stored as typed and shown escaped; the only
   links are http(s) URLs (`client/src/cards/linkify.js`, new tab, `rel="noopener noreferrer"`), never HTML or
   markdown. Both are edited in the edit sheet, carry the card's `version`, and log `card.detail_edited`.
@@ -413,7 +430,8 @@ version on the left and the coffee link on the right.
   the reader first presses a key); a dialog gives focus back to what opened it, or the dialog it came from, or the
   page heading; a control that disappears or becomes disabled under focus hands it on (Settings' change-password,
   the lock screen, player chips). Fields that are busy are `readOnly` or `aria-disabled`, not `disabled`, when they
-  hold focus.
+  hold focus. A heading focused by a page shows its ring only to someone using the keyboard (`data-keyboard` on
+  `<html>`, `client/src/chrome/inputMode.js`).
 
 - **Themes:** Light, Dark, Legacy, Pastel, Cyberpunk. The theme boot script (`client/public/theme-boot.js`, loaded from `client/index.html`) applies the stored
   theme (`nu.theme` in localStorage) before first paint; unset, Light/Dark follow the device ("Match device"). Dark
@@ -429,6 +447,9 @@ version on the left and the coffee link on the right.
   lock button that forgets the unlock.
 - **Phones (390 px):** the three lanes stack vertically. Moving a card is long-press, drag with auto-scroll near the
   edges, a drop slot, plus a Lane dropdown in the edit sheet.
+- **A card's name never covers the logo's lettering**: every logo's lettering starts at 52% of the art's width
+  (`logos/README.md`), so the name ends by the card's middle and wraps to two lines in smaller type. The whole name is
+  in the tooltip, for screen readers, and in the panel's header. This replaces Card-Anatomy's one line at 62%.
 - **Cards** are wide pills (`design/v1/Card-Anatomy.dc.html`, `Card-States.dc.html`), keyboard-reachable
   (`role="button" tabindex="0"`): Enter opens, Space lifts, arrows move.
 - **Moving cards** is `client/src/cards/useCardDrag.js`: native pointer events and keys, no library. Mouse drags
@@ -483,6 +504,7 @@ version on the left and the coffee link on the right.
 - Drag tests use real input (DevTools protocol) or a lost-capture simulation: events dispatched from page script never
   engage real pointer capture, so they hide drag bugs.
 - Visual pass in at least two themes, plus phone width (390 px), with no horizontal scroll.
+- Played's order, in every place it shows, and the year rule: `server/test/played-order.test.js`.
 - Backups: `server/test/backup.test.js` (real files in a temp folder, writes landing mid-copy). Headers and log
   redaction: `server/test/headers.test.js`. The CF-Connecting-IP trust check end to end over two real client
   addresses (`::1` and `127.0.0.1`, `startApp({ host: '::' })`): `server/test/network.test.js`.

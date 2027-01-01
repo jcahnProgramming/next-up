@@ -6,6 +6,7 @@ import { Overlay } from '../chrome/Overlay.jsx';
 import { usePhone } from '../chrome/usePhone.js';
 import { SERVER_INFO_MAX, checkServerInfo, cleanServerInfo } from '../../../server/core/cardDetail.js';
 import { LANES, TITLE_MAX, checkTitle, cleanTitle, laneName } from '../../../server/core/cardRules.js';
+import { isDated } from '../../../server/core/laneOrder.js';
 import { CardFace } from './Card.jsx';
 import { GoLive, Players, ServerInfo } from './CardDetail.jsx';
 import { LogoPicker } from './LogoPicker.jsx';
@@ -300,7 +301,13 @@ export function CardEditor({ card, changedBy = null, goneBy = null, lane: startL
                 onChange={setLane}
                 options={LANES.map((l) => ({ value: l.id, label: l.name, icon: <span className={`lane-dot ld-${l.id}`} aria-hidden="true" /> }))}
               />
-              {!adding && lane !== base.lane && <span className="field-hint">It goes to the bottom of {laneName(lane)}.</span>}
+              {isDated(lane) && lane !== base?.lane ? (
+                <span className="field-hint">
+                  {laneName(lane)} sorts by date. {goLive ? 'It goes to its date’s place.' : 'Add the date it was played, or it goes at the bottom.'}
+                </span>
+              ) : (
+                !adding && lane !== base.lane && <span className="field-hint">It goes to the bottom of {laneName(lane)}.</span>
+              )}
             </div>
             <div className="field">
               <span className="field-label" id={dateId}>

@@ -13,6 +13,8 @@ images: Next Up never accepts an uploaded image, and never fetches one from the 
 - **Composition:** the card is a rounded pill, so the corners are cut away, and it gets narrower on a phone, which
   crops the sides. Keep the logo itself inside the **middle 60% of the width** and the middle 80% of the height.
   Fill the rest with background from the art, not a flat colour.
+- **Lettering starts right of the middle:** keep the logo itself between 52% and 80% of the width, as every file here
+  does. The card writes the game's name over the left half, up to the middle.
 - **No text overlays or darkening baked in.** The card puts the game's name and a scrim over the image itself, the
   same in every theme.
 - Only use art you're allowed to use for a private guild tool (official press kits, fan kits).

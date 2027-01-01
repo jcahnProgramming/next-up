@@ -11,7 +11,7 @@ Built by Jamie Cahn · https://jamiecahn.com
 ## What it does
 
 - **Open or create a board with a code.** One box on the front page: type a code and you're on that board, or offered to create it. No sign-up, no login, no email.
-- **Three lanes: Up Next, Now Playing, Played.** Each game is a wide card with its art (31 games so far). Drag cards between and within lanes with a mouse, by long-press on a phone, or from the keyboard.
+- **Three lanes: Up Next, Now Playing, Played.** Each game is a wide card with its art (31 games so far). Drag cards between and within lanes with a mouse, by long-press on a phone, or from the keyboard. Played keeps itself in date order, newest first.
 - **Card details for game night.** A go-live date, a free-text server info box (web addresses become links), and a sign-up list where anyone can add or remove players.
 - **Live updates.** Changes appear for everyone viewing the board as they happen, with a "Live" indicator that only says Live while it's actually connected.
 - **Full history with restore.** Every change is logged with who made it. Card edits, deletes, moves and removed sign-ups can be restored, and a restore can itself be undone.
@@ -66,7 +66,7 @@ curl https://nextup.postnerfclarity.com/api/app/cards/12/move -H "Authorization:
   -H "Content-Type: application/json" -d '{ "lane": "now_playing", "position": 1, "requestId": "a-unique-id" }'
 ```
 
-It answers `{ moved, repeated, card }`, where `card` is the card as it is now, with its `lane` (null if it has since been deleted). A position past the end means the bottom. `requestId` is optional (1–64 letters, digits, `.`, `_`, `:`, `-`): send the same move with the same id again and the card is not moved twice; you get `repeated: true`.
+It answers `{ moved, repeated, card }`, where `card` is the card as it is now, with its `lane` (null if it has since been deleted). A position past the end means the bottom. Played keeps itself in date order, newest first, so a card moved there goes to its date's place whatever position you ask for, and one already there doesn't move (`moved: false`). `requestId` is optional (1–64 letters, digits, `.`, `_`, `:`, `-`): send the same move with the same id again and the card is not moved twice; you get `repeated: true`.
 
 | Status | `code` | Meaning |
 | --- | --- | --- |

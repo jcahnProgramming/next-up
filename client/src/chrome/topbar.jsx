@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { boardLink } from '../boards/codes.js';
-import { CheckIcon, CopyIcon, EyeIcon, LockIcon, ShareIcon, WarningIcon } from './icons.jsx';
+import { CheckIcon, InfoIcon, CopyIcon, EyeIcon, LockIcon, ShareIcon, WarningIcon } from './icons.jsx';
 
 /**
  * What the top bar shows about the board on screen (design/v1 Topbar-Options, option A):
@@ -123,7 +123,7 @@ function Toast({ message, onDismiss }) {
     <div className="toast-region" role="status" aria-live="polite">
       {message && (
         <div className={`toast glass-2 toast-${message.tone}`} key={message.id}>
-          {message.tone === 'error' ? <WarningIcon /> : <CheckIcon size={18} />}
+          {message.tone === 'error' ? <WarningIcon /> : message.tone === 'info' ? <InfoIcon size={18} /> : <CheckIcon size={18} />}
           <span className="toast-text">{message.text}</span>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onDismiss}>
             Dismiss
