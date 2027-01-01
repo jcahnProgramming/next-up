@@ -21,8 +21,8 @@ export function formatDate(value, { year = true } = {}) {
   return `${dow} ${p.day} ${MONTHS[p.month - 1].slice(0, 3)}${year ? ` ${p.year}` : ''}`;
 }
 
-/** The card front's badge: "Sat 24 Oct", with the year only when it isn't this year. */
-export function formatBadge(value, today = todayString()) {
+/** A date on a card or in its panel: "Sat 24 Oct", with the year only when it isn't this year. */
+export function formatShort(value, today = todayString()) {
   const p = dateParts(value);
   return p ? formatDate(value, { year: p.year !== dateParts(today)?.year }) : '';
 }
@@ -30,6 +30,11 @@ export function formatBadge(value, today = todayString()) {
 /** The viewer's calendar day, as 'YYYY-MM-DD'. */
 export function todayString(now = new Date()) {
   return dateString(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+
+/** How long until the viewer's next midnight (23 to 25 hours after the last one when the clocks change). */
+export function msToMidnight(now = new Date()) {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime();
 }
 
 /** Whole days from `from` to `to` (both 'YYYY-MM-DD'); negative when `to` is earlier. */

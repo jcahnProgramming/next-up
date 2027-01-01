@@ -3,7 +3,7 @@ import { storeOf } from '../../cards/events.js';
 import { LOCKED, LOCKED_NOTE, codeInput, deletionOf, findBoard } from './board.js';
 
 /**
- * The cards of a board, lane by lane in board order. A board never holds more than MAX_CARDS live cards, and the
+ * The cards of a board, lane by lane as they show (core/laneOrder.js). A board never holds more than MAX_CARDS live cards, and the
  * page asks for one more so a board that somehow did would say so rather than quietly dropping cards.
  */
 export function lanesOf(db, boardId) {
@@ -30,7 +30,7 @@ export default {
   description:
     'Reads one Next Up board by its code: the three lanes in order (Up Next, Now Playing, Played), and in each its ' +
     'cards top to bottom with id, title, logo id (null when none), go-live date (YYYY-MM-DD, or null), player ' +
-    'count and position (1 = top). An empty lane has an empty cards list. `deletion` is null, or when the board was ' +
+    'count and position (1 = top). Played is in go-live date order, newest first, undated cards last. An empty lane has an empty cards list. `deletion` is null, or when the board was ' +
     'deleted and when it will be erased unless someone restores it. You must already know the code: boards can’t be ' +
     `listed or searched. ${LOCKED_NOTE}`,
   input: { code: codeInput },

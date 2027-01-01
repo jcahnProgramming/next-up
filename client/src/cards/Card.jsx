@@ -1,5 +1,7 @@
-import { formatBadge, formatDate } from './dates.js';
+import { isDated, orderNote } from '../../../server/core/laneOrder.js';
+import { formatDate, formatShort } from './dates.js';
 import { initials, markBroken, useLogo } from './logos.js';
+import { useToday } from './useToday.js';
 
 /**
  * A card (design/v1 Card-Anatomy, Card-States): a wide pill with the game's logo behind a scrim, or, with no logo,
@@ -43,15 +45,18 @@ export function CardPill({ card, onOpen, dnd, lifted = false, describedBy, flash
 }
 
 function CardBadges({ card }) {
+  const today = useToday();
   const players = card.playerCount ?? 0;
   if (!card.goLive && players === 0) return null;
+  const [weekday, ...date] = formatShort(card.goLive, today).split(' ');
   return (
     <span className="card-chips">
       {card.goLive && (
         <span className="card-chip">
           <span className="sr-only">Go-live date </span>
           <time dateTime={card.goLive} title={formatDate(card.goLive)}>
-            {formatBadge(card.goLive)}
+            <span className="chip-dow">{weekday} </span>
+            {date.join(' ')}
           </time>
         </span>
       )}
@@ -75,7 +80,22 @@ function PersonIcon() {
   );
 }
 
-/** The card's look, without behaviour: the lane pill, or (with `header`) the larger one heading its panel. */
+/** What a lane's header says about its order ("Newest first"); nothing for a lane people order, or an empty one. */
+export function LaneNote({ lane, count }) {
+  if (!isDated(lane) || count === 0) return null;
+  return <span className="lane-note">{orderNote(lane)}</span>;
+}
+
+// Long names wrap in smaller type, so they stay out of the logo's lettering (board.css .card-title).
+const sizeOf = (title) => {
+  const n = [...title].length;
+  return n > 40 ? ' is-longest' : n > 16 ? ' is-long' : '';
+};
+
+/**
+ * The card's look, without behaviour: the lane pill, or (with `header`) the larger one heading its panel. The name may
+ * be cut short on a pill; all of it is in the tooltip, for screen readers, and in the panel's header.
+ */
 export function CardFace({ card, header = false, titleAs: Title = 'span', titleId, children, className = '', ...rest }) {
   const logo = useLogo(card.logo);
   return (
@@ -91,7 +111,7 @@ export function CardFace({ card, header = false, titleAs: Title = 'span', titleI
         </span>
       )}
       <div className="card-body">
-        <Title className="card-title" id={titleId}>
+        <Title className={`card-title${sizeOf(card.title)}`} id={titleId} title={card.title}>
           {card.title}
         </Title>
         {children}

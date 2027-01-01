@@ -54,6 +54,25 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+/* "Newest first": how Played orders itself (LaneNote) */
+.lane-note {
+  flex: none;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.lane-note:last-child {
+  margin-right: 8px; /* the shared page: no add button after it */
+}
+/* Just moved to Played with no date (Board.jsx DateOffer) */
+.date-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  scroll-margin: 24px 0 calc(var(--coffee-bar-h, 0px) + 24px);
+}
 .lane-add-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -149,6 +168,8 @@
 
 /* ---------- the card (Card-Anatomy, Card-States) ---------- */
 .card {
+  /* its own width sizes the name (cqw below): lanes and phones give it anything from 230 px up */
+  container-type: inline-size;
   position: relative;
   display: block;
   width: 100%;
@@ -199,17 +220,25 @@
   gap: 6px;
   padding: 0 var(--card-pad-x);
 }
+/* Every logo's lettering starts just right of the art's middle (logos/README.md) and the art is centred, so at every
+   width a name that ends by the card's middle never covers it. Longer names take a second line in smaller type. */
 .card-title {
   margin: 0;
-  max-width: 62%;
+  max-width: calc(50% - 6px);
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 17px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: clamp(13.5px, 4.5cqw, 17px);
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.15;
   text-shadow: var(--card-title-shadow);
+}
+.card-title.is-long,
+.card-title.is-longest {
+  font-size: clamp(13px, 4.1cqw, 15px);
 }
 .card-chips {
   display: flex;
@@ -230,6 +259,21 @@
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
+}
+/* A narrow lane (three abreast in a small window) or phone: every pixel left of the lettering counts. */
+@container (max-width: 300px) {
+  .card-body {
+    padding: 0 18px;
+  }
+  .card-title,
+  .card-title.is-long,
+  .card-title.is-longest {
+    max-width: calc(50% - 2px);
+    font-size: 12.5px;
+  }
+  .chip-dow {
+    display: none;
+  }
 }
 .card-chip .lane-dot {
   width: 7px;
@@ -306,13 +350,17 @@
   /* clear the Edit and Close buttons */
   padding-right: 160px;
 }
+/* The header shows the whole name, whatever its length (60 characters at most), clear of the lettering too. */
 .card-header .card-title {
-  max-width: 100%;
+  max-width: calc(50cqw - 36px);
+  -webkit-line-clamp: 4;
   font-size: 24px;
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+}
+.card-header .card-title.is-long {
+  font-size: 18px;
+}
+.card-header .card-title.is-longest {
+  font-size: 15px;
 }
 .card-header.is-fb .card-title {
   max-width: 100%;
@@ -593,8 +641,7 @@
     gap: 5px;
   }
   .card-title {
-    max-width: 70%;
-    font-size: 16px;
+    font-size: clamp(13.5px, 4.5cqw, 16px);
   }
   .fb-mark {
     right: 18px;
@@ -613,7 +660,14 @@
     padding-right: 150px;
   }
   .card-header .card-title {
+    max-width: calc(50cqw - 30px);
     font-size: 21px;
+  }
+  .card-header .card-title.is-long {
+    font-size: 15px;
+  }
+  .card-header .card-title.is-longest {
+    font-size: 12.5px;
   }
   .panel-hero-actions {
     top: calc(12px + 44px);

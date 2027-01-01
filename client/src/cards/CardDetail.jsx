@@ -8,8 +8,9 @@ import { useAskName } from '../prefs/NamePrompt.jsx';
 import { readDisplayName } from '../prefs/displayName.js';
 import { MAX_PLAYERS, PLAYER_NAME_MAX, checkPlayerName, playerExistsMessage, playerKey, playerLimitMessage } from '../../../server/core/cardDetail.js';
 import { addPlayer, loadPlayers, removePlayer } from './api.js';
-import { formatDate, relativeTo, todayString } from './dates.js';
+import { formatDate, formatShort, relativeTo } from './dates.js';
 import { linkify } from './linkify.js';
+import { useToday } from './useToday.js';
 
 /**
  * The card panel's three sections (design/v1 Detail-Desktop, Detail-Phone 1 and 2):
@@ -23,7 +24,7 @@ import { linkify } from './linkify.js';
  */
 
 export function GoLive({ value, paused, onSet }) {
-  const today = todayString();
+  const today = useToday();
   return (
     <section className="detail-section" aria-labelledby="detail-golive">
       <h3 id="detail-golive" className="section-label">
@@ -32,8 +33,8 @@ export function GoLive({ value, paused, onSet }) {
       </h3>
       {value ? (
         <div className="golive">
-          <time className="golive-date" dateTime={value}>
-            {formatDate(value)}
+          <time className="golive-date" dateTime={value} title={formatDate(value)}>
+            {formatShort(value, today)}
           </time>
           <span className={`badge ${value <= today ? 'badge-success' : 'badge-accent'}`}>{relativeTo(value, today)}</span>
         </div>

@@ -13,7 +13,8 @@ import { playerBody, playerQueries } from '../players/store.js';
  *   id: <event id>  event: change  data: { entry, card, lane, player, board, own }
  *       entry   the change as History lists it (history/routes.js describeEvents), so an open History panel adds it
  *       card    the card it's about as it is NOW (cardBody, plus `deleted`), or null; applying it twice is harmless
- *       lane    { id, cards: [[id, position], …] } that card's lane as it is now, so a rebalanced lane re-sorts
+ *       lane    { id, cards: [[id, position], …] } that card's lane's keys as they are now, so a rebalanced lane re-sorts
+ *               (in key order: the page shows them by core/laneOrder.js)
  *       player  the player it's about as they are now (playerBody, plus `removed`), or null
  *       board   the board as it is now (boards/retire.js boardBody: `deletion` while it's being deleted)
  *       own     true when this browser tab made the change (it already shows it: no flash, no "changed by")

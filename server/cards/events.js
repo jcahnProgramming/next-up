@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DATE_MAX_YEAR, DATE_MIN_YEAR, SERVER_INFO_MAX, dateParts } from '../core/cardDetail.js';
 import { LANE_IDS, MAX_CARDS, cardLimitMessage, laneName } from '../core/cardRules.js';
+import { indexIn, isDated } from '../core/laneOrder.js';
 import { appendEvent, declareEventType, latestCardEvent } from '../core/events.js';
 import { cardStore, editableOf, placeOf, stateOf, wholeStateOf } from './store.js';
 
@@ -17,7 +18,9 @@ import { cardStore, editableOf, placeOf, stateOf, wholeStateOf } from './store.j
  * `card` / `before` / `after` of the first four are the card's whole editable state at that moment; a move's are
  * only its place. A place is the lane, the position key and its index in the lane (0 = top): the key puts it back
  * exactly if the lane hasn't changed around it since, and the index puts it back as close as the board now allows
- * if it has (cardStore().placeNear).
+ * if it has (cardStore().placeNear). Played keeps itself in date order (core/laneOrder.js): a card put back there goes
+ * where its date puts it now, its index is where it showed at that moment, and undoing an old reorder inside Played
+ * (from before 1.1.2) is refused, since nothing there is placed by hand.
  *
  * Every change of lane or order is a card.moved, whether it came from a drag, the keyboard or the edit sheet's Lane
  * dropdown, so History treats every move the same. An edit that changes the name and the lane at once logs both:
@@ -197,6 +200,11 @@ function planFields(ctx, event, opts, fields, type) {
     return nothing(`${title} already has the ${listOf(changed.map((f) => f.noun))} it had before this change.`);
   }
   const notes = [...base.notes];
+  if (isDated(base.card.lane) && changed.some((f) => f.key === 'goLive' && now.goLive !== p.before.goLive)) {
+    const lane = storeOf(ctx.db).q.laneRows(ctx.boardId, base.card.lane);
+    const index = indexIn(base.card.lane, { ...base.card, goLive: p.before.goLive, go_live: p.before.goLive }, lane);
+    if (index !== base.index) notes.push(`${laneName(base.card.lane)} sorts by date, so ${title} goes ${ordinal(index + 1)}.`);
+  }
   if (changed.some((f) => now[f.key] !== p.after[f.key])) {
     notes.push(`${title} has been changed since. Only what this change touched goes back; the rest stays as it is now.`);
   }
@@ -215,14 +223,14 @@ function planFields(ctx, event, opts, fields, type) {
       base.pre?.apply(actor);
       const { q } = storeOf(ctx.db);
       const card = q.byId(ctx.boardId, p.cardId);
+      const from = q.indexOf(card);
       const next = editableOf(card);
       for (const f of changed) next[f.key] = p.before[f.key];
       q.update(ctx.boardId, card.id, next);
       const saved = q.byId(ctx.boardId, card.id);
-      const index = q.indexOf(saved);
       const [before, after] =
         type === 'card.edited'
-          ? [stateOf(card, index), stateOf(saved, index)]
+          ? [stateOf(card, from), stateOf(saved, q.indexOf(saved))]
           : [{ goLive: card.go_live, serverInfo: card.server_info }, { goLive: saved.go_live, serverInfo: saved.server_info }];
       appendEvent(ctx.db, { boardId: ctx.boardId, type, actor, payload: { cardId: card.id, before, after }, restores: event.id });
       return { rebalanced: base.pre?.rebalanced ?? false };
@@ -237,21 +245,24 @@ function planMove(ctx, event, opts) {
   if (base.refuse) return base;
   const { placeNear } = storeOf(ctx.db);
   const { card, index } = base;
-  const near = placeNear(ctx.boardId, card.id, p.before);
   const title = card.title;
+  const dated = isDated(p.before.lane);
+  if (dated && !base.pre && card.lane === p.before.lane) {
+    return nothing(`${title} is already in ${laneName(card.lane)}, which sorts by date.`);
+  }
+  // Coming back from a delete straight into Played, its place there is already the right one.
+  const near = dated && base.pre?.near.lane === p.before.lane ? base.pre.near : placeNear(ctx.boardId, card.id, p.before);
   if (!base.pre && card.lane === near.lane && index === near.index) return nothing(`${title} is already there.`);
   const notes = [...base.notes];
-  if (!near.exact) {
-    notes.push(
-      `${laneName(near.lane)} has changed since, so ${title} goes ${ordinal(near.index + 1)}, as close to where it was as the lane allows.`,
-    );
-  }
+  if (!near.exact) notes.push(placeNote(near, title));
   // Where it is now (nowhere, if it's coming back from a delete), counted in its own lane.
   const was = base.pre ? null : { lane: card.lane, index, of: laneSize(ctx, card.lane) };
   return {
     preview: {
       title: `Move ${title} back?`,
-      text: `Puts it back where it was before this move: ${laneName(near.lane)}, ${ordinal(p.before.index + 1)}.`,
+      text: dated
+        ? `Puts it back in ${laneName(near.lane)}, in date order.`
+        : `Puts it back where it was before this move: ${laneName(near.lane)}, ${ordinal(p.before.index + 1)}.`,
       rows: [
         ...base.rows,
         { label: 'Lane', now: { kind: 'lane', value: was?.lane ?? null }, after: { kind: 'lane', value: near.lane } },
@@ -269,6 +280,7 @@ function planMove(ctx, event, opts) {
       const store = storeOf(ctx.db);
       const live = store.q.byId(ctx.boardId, card.id);
       const from = store.q.indexOf(live);
+      if (dated && live.lane === p.before.lane) return { rebalanced: pre?.rebalanced ?? false };
       const target = store.placeNear(ctx.boardId, card.id, p.before);
       if (live.lane === target.lane && from === target.index) return { rebalanced: pre?.rebalanced ?? false };
       const placed = store.claim(ctx.boardId, target);
@@ -278,7 +290,7 @@ function planMove(ctx, event, opts) {
         boardId: ctx.boardId,
         type: CARD_MOVED,
         actor,
-        payload: { cardId: card.id, before: placeOf(stateOf(live, from)), after: placeOf(stateOf(saved, target.index)) },
+        payload: { cardId: card.id, before: placeOf(stateOf(live, from)), after: placeOf(stateOf(saved, store.q.indexOf(saved))) },
         restores: event.id,
       });
       return { rebalanced: Boolean(pre?.rebalanced || placed.rebalanced) };
@@ -296,9 +308,7 @@ function planUndelete(ctx, event) {
   if (!card.deleted_at) return nothing(`${card.title} is already on the board.`);
   if (q.liveCount(ctx.boardId) >= MAX_CARDS) return { refuse: { code: 'card_limit', error: cardLimitMessage } };
   const near = placeNear(ctx.boardId, card.id, placeOf(p.card));
-  const notes = near.exact
-    ? []
-    : [`${laneName(near.lane)} has changed since, so ${card.title} goes ${ordinal(near.index + 1)}, as close to where it was as the lane allows.`];
+  const notes = near.exact ? [] : [placeNote(near, card.title)];
   return {
     near,
     preview: {
@@ -322,7 +332,7 @@ function planUndelete(ctx, event) {
         boardId: ctx.boardId,
         type: CARD_RESTORED,
         actor,
-        payload: { cardId: card.id, card: wholeStateOf(saved, target.index) },
+        payload: { cardId: card.id, card: wholeStateOf(saved, store.q.indexOf(saved)) },
         restores: event.id,
       });
       return { rebalanced: placed.rebalanced };
@@ -356,6 +366,12 @@ function planRedelete(ctx, event) {
 }
 
 // ---------- wording ----------
+
+// Why a restored card doesn't go back to exactly the place it had.
+const placeNote = (near, title) =>
+  isDated(near.lane)
+    ? `${laneName(near.lane)} sorts by date, so ${title} goes ${ordinal(near.index + 1)}.`
+    : `${laneName(near.lane)} has changed since, so ${title} goes ${ordinal(near.index + 1)}, as close to where it was as the lane allows.`;
 
 const laneSize = (ctx, lane) => storeOf(ctx.db).q.laneCount(ctx.boardId, lane);
 
